@@ -1,0 +1,91 @@
+{
+  "date": "2026-10-28",
+  "scope": "read-only targeted preservation plan in private temporary copy, local backend only for diagnostic planning; not applied",
+  "imports": [
+    {
+      "address": "oci_core_boot_volume.wings_04",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.bootvolume.oc1.me-riyadh-1.example"
+    },
+    {
+      "address": "oci_core_instance.wings_04",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.instance.oc1.me-riyadh-1.example"
+    },
+    {
+      "address": "oci_core_internet_gateway.retained_internet_gateway_0",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.internetgateway.oc1.me-riyadh-1.example"
+    },
+    {
+      "address": "oci_core_nat_gateway.retained_nat_gateway_0",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.natgateway.oc1.me-riyadh-1.example"
+    },
+    {
+      "address": "oci_core_route_table.retained_route_table_0",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.routetable.oc1.me-riyadh-1.example1"
+    },
+    {
+      "address": "oci_core_route_table.retained_route_table_1",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.routetable.oc1.me-riyadh-1.example2"
+    },
+    {
+      "address": "oci_core_security_list.retained_security_list_0",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.securitylist.oc1.me-riyadh-1.example2"
+    },
+    {
+      "address": "oci_core_security_list.retained_security_list_1",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.securitylist.oc1.me-riyadh-1.example1"
+    },
+    {
+      "address": "oci_core_service_gateway.retained_service_gateway_0",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.servicegateway.oc1.me-riyadh-1.example"
+    },
+    {
+      "address": "oci_core_subnet.retained_subnet_0",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.subnet.oc1.me-riyadh-1.example2"
+    },
+    {
+      "address": "oci_core_subnet.retained_subnet_1",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.subnet.oc1.me-riyadh-1.example1"
+    },
+    {
+      "address": "oci_core_vcn.retained_vcn_0",
+      "actions": [
+        "no-op"
+      ],
+      "import_id": "ocid1.vcn.oc1.me-riyadh-1.example"
+    }
+  ],
+  "note": "Full deployment gates remain false; not an authoritative state import or complete deployment plan."
+}
