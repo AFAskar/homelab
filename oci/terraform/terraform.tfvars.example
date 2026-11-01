@@ -1,4 +1,4 @@
-# Live OCI identifiers discovered 2026-10-28; billing currency/Windows image/recipient remain unverified.
+# Reconcile existing OCI identifiers, credentials and recipients before applying.
 region = "me-riyadh-1"
 home_region = "me-riyadh-1"
 tenancy_ocid = "ocid1.tenancy.oc1..example"
@@ -8,7 +8,6 @@ wings_subnet_ocid = "ocid1.subnet.oc1.me-riyadh-1.example1"
 windows_subnet_ocid = "ocid1.subnet.oc1.me-riyadh-1.example2"
 availability_domain = "jRPH:ME-RIYADH-1-AD-1"
 ubuntu_image_ocid = "ocid1.image.oc1.me-riyadh-1.example2"
-windows_image_ocid = "REQUIRES_SUPPORTED_WINDOWS11_IMAGE"
 existing_instance_ocid = "ocid1.instance.oc1.me-riyadh-1.example"
 retained_boot_volume_ocid = "ocid1.bootvolume.oc1.me-riyadh-1.example"
 retained_data_volumes = {}
@@ -19,4 +18,3 @@ budget_recipients = "REPLACE_VERIFIED_EMAIL"
 billing_currency = "EUR"
 billing_units_per_eur = 1
 discovery_reviewed = false
-windows_compatibility_verified = false
