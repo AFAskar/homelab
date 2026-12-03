@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: volume-permissions
-          image: ghcr.io/afaskar/cyberpunk-tcg-lab:sha-06d2505@sha256:9e4a5f54e4242905f82f672b77baaffb25ef0f48304d5d7636ba5444faa03652
+          image: ghcr.io/afaskar/cyberpunk-tcg-lab:sha-44cff33@sha256:fee8f60d004c063f23a82bcc3424975e968c716573153fc397c07a87bee97ff8
           command:
             - /bin/sh
             - -ec
@@ -39,7 +39,7 @@ spec:
               mountPath: /data
       containers:
         - name: cyberpunk-tcg
-          image: ghcr.io/afaskar/cyberpunk-tcg-lab:sha-06d2505@sha256:9e4a5f54e4242905f82f672b77baaffb25ef0f48304d5d7636ba5444faa03652
+          image: ghcr.io/afaskar/cyberpunk-tcg-lab:sha-44cff33@sha256:fee8f60d004c063f23a82bcc3424975e968c716573153fc397c07a87bee97ff8
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsNonRoot: true
