@@ -1,0 +1,72 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cyberpunk-tcg-optimizer
+  labels:
+    app.kubernetes.io/name: cyberpunk-tcg-optimizer
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: cyberpunk-tcg-optimizer
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: cyberpunk-tcg
+                  topologyKey: kubernetes.io/hostname
+          securityContext:
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: optimizer
+              image: ghcr.io/afaskar/cyberpunk-tcg-lab:sha-06d2505@sha256:9e4a5f54e4242905f82f672b77baaffb25ef0f48304d5d7636ba5444faa03652
+              imagePullPolicy: IfNotPresent
+              command: ["node", "sim/auto-optimize.mjs"]
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: TRACKER_URL
+                  value: "http://cyberpunk-tcg.cyberpunk-tcg.svc.cluster.local"
+                - name: DATA_DIR
+                  value: "/data"
+                - name: SIM_THREADS
+                  value: "2"
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+                limits:
+                  cpu: "2"
+                  memory: 1536Mi
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: cyberpunk-tcg-data
+            - name: tmp
+              emptyDir: {}

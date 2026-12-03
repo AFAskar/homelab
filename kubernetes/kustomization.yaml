@@ -12,3 +12,4 @@ resources:
   - homepage/homepage.yaml
   - pelican/pelican.yaml
   - mpmb/mpmb.yaml
+  - cyberpunk-tcg/cyberpunk-tcg.yaml
