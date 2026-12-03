@@ -1,0 +1,28 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cyberpunk-tcg
+  labels:
+    app.kubernetes.io/name: cyberpunk-tcg
+  annotations:
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: Cyberpunk TCG Lab
+    gethomepage.dev/group: Apps
+    gethomepage.dev/description: Cyberpunk TCG Collection Tracker & Optimizer
+    gethomepage.dev/icon: mdi-cards-playing-outline
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - tcg.home.internal
+  rules:
+    - host: tcg.home.internal
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: cyberpunk-tcg
+                port:
+                  name: http
