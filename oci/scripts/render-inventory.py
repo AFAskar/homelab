@@ -6,6 +6,8 @@ root = pathlib.Path(__file__).resolve().parents[1]
 d = json.loads(subprocess.check_output(['terraform', '-chdir='+str(root/'terraform'), 'output', '-json']))
 get = lambda k: d[k]['value']
 capacity = get('wings_capacity')
+instances = get('wings_instances')
+has_lab_host = d.get('lab_host', {}).get('value') is not None
 inv = yaml.safe_load((root/'ansible/inventory.example.yaml').read_text())
 net = get('network')
 router = str(ipaddress.IPv4Address(net['router_private_ip']))
@@ -15,8 +17,12 @@ inv['all']['vars']['router_private_ip'] = router
 inv['all']['vars']['admin_source_cidrs'] = [router+'/32']
 inv['all']['vars']['router_source_cidrs'] = [router+'/32']
 children = inv['all']['children']
+template_hosts = children['wings']['hosts']
+for name in list(template_hosts):
+    if name not in instances:
+        del template_hosts[name]
 lines = []
-for name, v in get('wings_instances').items():
+for name, v in instances.items():
     ip = str(ipaddress.IPv4Address(v['private_ip']))
     children['wings']['hosts'][name]['ansible_host'] = ip
     if name in capacity:
@@ -27,25 +33,28 @@ children['homelab']['vars']['oci_subnet_cidrs'] = routes
 os.umask(0o077)
 path=root/'ansible/inventory.yaml'
 if path.exists():
-    existing = yaml.safe_load(path.read_text())
-    current = existing['all']['children']
+    inv = yaml.safe_load(path.read_text())
+    current = inv['all']['children']
     hosts = current['wings']['hosts']
     for name in list(hosts):
-        if name not in get('wings_instances'):
+        if name not in instances:
             del hosts[name]
     for name, node in capacity.items():
         hosts.setdefault(name, children['wings']['hosts'][name])['wings_data_size_gb'] = node['data_gb']
-    if 'lab_host' in d:
-        current.setdefault('lab', {}).setdefault('hosts', {}).setdefault('wings-02', {})
     for group in ['subnet_routers', 'thor_bootstrap']:
         for host in current.get(group, {}).get('hosts', {}).values():
             host['tailscale_routes'] = routes
     current['homelab'].setdefault('vars', {})['oci_subnet_cidrs'] = routes
-    path.write_text(yaml.safe_dump(existing, sort_keys=False))
-    print('Reconciled generated OCI subnet routes; kept operator settings. Review instance addresses manually.')
+    message = 'Reconciled generated OCI subnet routes; kept operator settings. Review instance addresses manually.'
 else:
-    path.write_text(yaml.safe_dump(inv,sort_keys=False))
-    print('Wrote private inventory; review package versions, users, TLS paths and preservation gates.')
+    current = children
+    message = 'Wrote private inventory; review package versions, users, TLS paths and preservation gates.'
+if has_lab_host:
+    current.setdefault('lab', {}).setdefault('hosts', {}).setdefault('wings-02', {})
+else:
+    current.get('lab', {}).get('hosts', {}).pop('wings-02', None)
+path.write_text(yaml.safe_dump(inv, sort_keys=False))
+print(message)
 (root/'inventory').mkdir(exist_ok=True)
 (root/'inventory/wings.hosts').write_text('\n'.join(lines)+'\n')
 print('Refreshed private DNS mapping from Terraform outputs.')
