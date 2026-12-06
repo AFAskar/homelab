@@ -18,7 +18,10 @@ class LifecycleTests(unittest.TestCase):
             'terraform': '''#!/usr/bin/env python3
 import json,os,sys
 v=sys.argv[-1]
-if v=='lab_host': print(json.dumps({'id':'ocid1.instance.oc1.test.wings02','private_ip':'10.10.50.146','shared_with_wings':os.environ.get('TEST_SHARED','yes')=='yes'}))
+if v=='-json':
+    lab = {'id':'ocid1.instance.oc1.test.wings02','private_ip':'10.10.50.146','shared_with_wings':os.environ.get('TEST_SHARED','yes')=='yes'}
+    mode = os.environ.get('TEST_LAB_OUTPUT', 'present')
+    print(json.dumps({} if mode == 'omitted' else {'lab_host': {'value': None if mode == 'null' else lab}}))
 else: print({'region':'me-riyadh-1','oci_profile':'TEST'}[v])
 ''',
             'oci': '''#!/usr/bin/env python3
@@ -74,6 +77,15 @@ print('guest operation accepted')
         self.env['TEST_SHARED'] = 'no'
         self.assertNotEqual(self.invoke('start').returncode, 0)
         self.assertEqual(self.calls(), [])
+
+    def test_disabled_lab_exits_before_any_host_operation(self):
+        for mode in ('omitted', 'null'):
+            with self.subTest(mode=mode):
+                self.env['TEST_LAB_OUTPUT'] = mode
+                result = self.invoke('start')
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stderr, 'No Terraform-managed lab host.\n')
+                self.assertEqual(self.calls(), [])
 
     def test_invalid_guest_name_is_not_passed_to_a_shell(self):
         self.assertNotEqual(self.invoke('start', 'bad;command').returncode, 0)
