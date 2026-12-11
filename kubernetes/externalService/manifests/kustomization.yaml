@@ -5,3 +5,4 @@ namespace: infra
 
 resources:
   - adguard.yaml
+  - plex.yaml
