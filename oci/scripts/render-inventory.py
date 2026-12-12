@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Generate ignored local inventory and a DNS host mapping from real TF outputs."""
-import copy
 import ipaddress
 import json
 import os
@@ -110,6 +109,9 @@ def validate_terraform_outputs(raw_outputs, template_hosts):
             raise SystemExit(f'Invalid wings_capacity[{name!r}].data_gb: {data_gb!r}')
         capacity[name] = data_gb
 
+    if 'wings-04' not in instances or (has_lab_host and 'wings-02' not in instances):
+        raise SystemExit('Missing required router or lab instance.')
+
     return {
         'router': router,
         'routes': routes,
@@ -119,106 +121,41 @@ def validate_terraform_outputs(raw_outputs, template_hosts):
     }
 
 
-def render_inventory(template_inv, inventory_path, validated):
-    all_group = require_mapping(template_inv.get('all'), 'inventory.example.yaml all')
-    all_vars = require_mapping(all_group.get('vars'), 'inventory.example.yaml all.vars')
-    children = require_mapping(all_group.get('children'), 'inventory.example.yaml all.children')
-    wings_group = require_mapping(children.get('wings'), 'inventory.example.yaml wings')
-    template_hosts = require_mapping(wings_group.get('hosts'), 'inventory.example.yaml wings.hosts')
-
+def render_inventory(template, inventory_path, validated):
     router = validated['router']
     routes = validated['routes']
     instances = validated['instances']
     capacity = validated['capacity']
-    has_lab_host = validated['has_lab_host']
+    defaults = template['all']['children']['wings']['hosts']
+    if inventory_path.exists():
+        inv = load_yaml_document(inventory_path)
+        message = 'Reconciled generated OCI subnet routes; kept operator settings. Review instance addresses manually.'
+    else:
+        inv = template
+        inv['all']['vars'].update(router_private_ip=router, admin_source_cidrs=[router + '/32'],
+                                  router_source_cidrs=[router + '/32'])
+        message = 'Wrote private inventory; review package versions, users, TLS paths and preservation gates.'
 
-    all_vars['router_private_ip'] = router
-    all_vars['admin_source_cidrs'] = [router + '/32']
-    all_vars['router_source_cidrs'] = [router + '/32']
-
-    for name in list(template_hosts):
-        if name not in instances:
-            del template_hosts[name]
+    # Keep existing operator addresses. Use Terraform addresses for new hosts only.
+    current = inv['all']['children']
+    hosts = require_mapping(current['wings']['hosts'], 'wings.hosts')
+    for name in set(hosts) - instances.keys():
+        del hosts[name]
     for name, values in instances.items():
-        host = require_mapping(template_hosts[name], f'inventory.example.yaml wings.hosts.{name}')
-        host['ansible_host'] = values['private_ip']
+        if inv is template or name not in hosts:
+            hosts[name] = dict(defaults[name], ansible_host=values['private_ip'])
+        host = require_mapping(hosts[name], f'wings.hosts.{name}')
         if name in capacity:
             host['wings_data_size_gb'] = capacity[name]
 
-    subnet_routers = require_mapping(children.get('subnet_routers'), 'inventory.example.yaml subnet_routers')
-    subnet_router_hosts = require_mapping(subnet_routers.get('hosts'), 'inventory.example.yaml subnet_routers.hosts')
-    wings_04_router = require_mapping(subnet_router_hosts.get('wings-04'), 'inventory.example.yaml subnet_routers.hosts.wings-04')
-    wings_04_router['tailscale_routes'] = list(routes)
-
-    homelab_template = require_mapping(children.get('homelab'), 'inventory.example.yaml homelab')
-    homelab_template_vars = require_mapping(homelab_template.get('vars'), 'inventory.example.yaml homelab.vars')
-    homelab_template_vars['oci_subnet_cidrs'] = list(routes)
-
-    if inventory_path.exists():
-        existing_inv = require_mapping(load_yaml_document(inventory_path), str(inventory_path))
-        existing_all = require_mapping(existing_inv.get('all'), f'{inventory_path} all')
-        current = require_mapping(existing_all.get('children'), f'{inventory_path} all.children')
-        existing_wings = require_mapping(current.get('wings'), f'{inventory_path} wings')
-        hosts = require_mapping(existing_wings.get('hosts'), f'{inventory_path} wings.hosts')
-        for name in list(hosts):
-            if name not in instances:
-                del hosts[name]
-        for name, data_gb in capacity.items():
-            host_entry = hosts.get(name)
-            if host_entry is None:
-                host_entry = copy.deepcopy(template_hosts[name])
-                hosts[name] = host_entry
-            else:
-                require_mapping(host_entry, f'{inventory_path} wings.hosts.{name}')
-            host_entry['wings_data_size_gb'] = data_gb
-        for group in ('subnet_routers', 'thor_bootstrap'):
-            group_cfg = current.get(group)
-            if group_cfg is None:
-                continue
-            require_mapping(group_cfg, f'{inventory_path} {group}')
-            group_hosts = group_cfg.get('hosts')
-            if group_hosts is None:
-                continue
-            require_mapping(group_hosts, f'{inventory_path} {group}.hosts')
-            for host_name, host in group_hosts.items():
-                require_mapping(host, f'{inventory_path} {group}.hosts.{host_name}')
-                host['tailscale_routes'] = list(routes)
-        homelab = require_mapping(current.get('homelab'), f'{inventory_path} homelab')
-        homelab_vars = homelab.get('vars')
-        if homelab_vars is None:
-            homelab_vars = {}
-            homelab['vars'] = homelab_vars
-        else:
-            require_mapping(homelab_vars, f'{inventory_path} homelab.vars')
-        homelab_vars['oci_subnet_cidrs'] = list(routes)
-        inv = existing_inv
-        message = 'Reconciled generated OCI subnet routes; kept operator settings. Review instance addresses manually.'
+    for group in ('subnet_routers', 'thor_bootstrap'):
+        for host in current.get(group, {}).get('hosts', {}).values():
+            host['tailscale_routes'] = list(routes)
+    current['homelab'].setdefault('vars', {})['oci_subnet_cidrs'] = routes
+    if validated['has_lab_host']:
+        current.setdefault('lab', {}).setdefault('hosts', {}).setdefault('wings-02', {})
     else:
-        inv = template_inv
-        current = children
-        message = 'Wrote private inventory; review package versions, users, TLS paths and preservation gates.'
-
-    lab = current.get('lab')
-    if has_lab_host:
-        if lab is None:
-            lab = {}
-            current['lab'] = lab
-        else:
-            require_mapping(lab, 'inventory lab group')
-        lab_hosts = lab.get('hosts')
-        if lab_hosts is None:
-            lab_hosts = {}
-            lab['hosts'] = lab_hosts
-        else:
-            require_mapping(lab_hosts, 'inventory lab.hosts')
-        lab_hosts.setdefault('wings-02', {})
-    elif lab is not None:
-        require_mapping(lab, 'inventory lab group')
-        lab_hosts = lab.get('hosts')
-        if lab_hosts is not None:
-            require_mapping(lab_hosts, 'inventory lab.hosts')
-            lab_hosts.pop('wings-02', None)
-
+        current.get('lab', {}).get('hosts', {}).pop('wings-02', None)
     return yaml.safe_dump(inv, sort_keys=False), message
 
 
@@ -294,11 +231,7 @@ def main():
     probe_path = root.parent / 'kubernetes/pelican/manifests/game-probes.yaml'
 
     template_inv = require_mapping(load_yaml_document(template_path), str(template_path))
-    template_all = require_mapping(template_inv.get('all'), f'{template_path} all')
-    template_children = require_mapping(template_all.get('children'), f'{template_path} all.children')
-    template_wings = require_mapping(template_children.get('wings'), f'{template_path} wings')
-    template_hosts = require_mapping(template_wings.get('hosts'), f'{template_path} wings.hosts')
-
+    template_hosts = template_inv['all']['children']['wings']['hosts']
     raw_outputs = load_terraform_outputs(root / 'terraform')
     validated = validate_terraform_outputs(raw_outputs, template_hosts)
 
@@ -328,4 +261,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise SystemExit(f"Malformed inventory structure: {exc}") from exc
