@@ -104,6 +104,25 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(groups['wings']['hosts']['wings-04']['ansible_user'], 'operator')
         self.assertEqual(groups['lab']['hosts'], {})
 
+        self.assertEqual(self.hosts.read_text().splitlines(), ['10.0.0.4 wings-04.oci.home.internal'])
+        self.assertEqual([e['hostname'] for e in yaml.safe_load(self.endpoints.read_text())['endpoints']], ['wings-04'])
+        for doc in yaml.safe_load_all(self.probes.read_text()):
+            if doc['kind'] == 'Probe':
+                self.assertEqual(doc['spec']['targets']['staticConfig']['static'], ['192.0.2.4:25565'])
+
+    def test_invalid_capacity_leaves_all_outputs_unchanged(self):
+        self.render()
+        before = self.snapshot_destinations()
+        for bad in (None, 0, -1, True, 1.5, float('nan'), float('inf')):
+            with self.subTest(capacity=bad):
+                values = self.build_values(paid=True)
+                if bad is None:
+                    del values['wings_capacity']['wings-02']
+                else:
+                    values['wings_capacity']['wings-02']['data_gb'] = bad
+                self.assertNotEqual(self.run_renderer(values, check=False).returncode, 0)
+                self.assertEqual(self.snapshot_destinations(), before)
+
     def test_permissions_and_outputs_preserve_privacy_and_manifest_modes(self):
         self.render(paid=True)
         self.assertEqual(stat.S_IMODE(self.inventory.stat().st_mode), 0o600)

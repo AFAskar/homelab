@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Generate ignored local inventory and a DNS host mapping from real TF outputs."""
+from contextlib import ExitStack
 import ipaddress
 import json
 import os
@@ -97,6 +98,8 @@ def validate_terraform_outputs(raw_outputs, template_hosts):
             'public_ip': parse_ipv4(host_data.get('public_ip'), f'wings_instances[{name!r}].public_ip'),
         }
 
+    if set(capacity_raw) != set(instances) - {'wings-04'}:
+        raise SystemExit('Expected capacity for every managed Wings instance.')
     capacity = {}
     for name, node in capacity_raw.items():
         if not isinstance(name, str) or not name:
@@ -105,7 +108,7 @@ def validate_terraform_outputs(raw_outputs, template_hosts):
             raise SystemExit(f'Terraform output wings_capacity[{name!r}] has no matching wings_instances entry.')
         node_data = require_mapping(node, f'wings_capacity[{name!r}]')
         data_gb = node_data.get('data_gb')
-        if isinstance(data_gb, bool) or not isinstance(data_gb, (int, float)) or data_gb <= 0:
+        if type(data_gb) is not int or data_gb <= 0:
             raise SystemExit(f'Invalid wings_capacity[{name!r}].data_gb: {data_gb!r}')
         capacity[name] = data_gb
 
@@ -196,30 +199,23 @@ def render_probes(probe_path, instances):
     return yaml.safe_dump_all(probes, sort_keys=False), stat.S_IMODE(probe_path.stat().st_mode) & 0o777
 
 
-def write_atomic(dest, content, mode):
-    tmp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode='w',
-            encoding='utf-8',
-            dir=dest.parent,
-            prefix=f'.{dest.name}.',
-            suffix='.tmp',
-            delete=False,
-        ) as handle:
-            tmp_path = pathlib.Path(handle.name)
-            os.fchmod(handle.fileno(), mode)
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_path, dest)
-        tmp_path = None
-    finally:
-        if tmp_path is not None:
-            try:
-                tmp_path.unlink()
-            except FileNotFoundError:
-                pass
+def publish(outputs):
+    # Stage every file before replacing any destination, including on disk-full errors.
+    with ExitStack() as cleanup:
+        staged = {}
+        for dest, content, mode in outputs:
+            with tempfile.NamedTemporaryFile(
+                mode='w', encoding='utf-8', dir=dest.parent,
+                prefix=f'.{dest.name}.', suffix='.tmp', delete=False,
+            ) as handle:
+                staged[dest] = pathlib.Path(handle.name)
+                cleanup.callback(staged[dest].unlink, missing_ok=True)
+                os.fchmod(handle.fileno(), mode)
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+        for dest, temporary in staged.items():
+            os.replace(temporary, dest)
 
 
 def main():
@@ -248,16 +244,15 @@ def main():
     os.umask(0o077)
     hosts_path.parent.mkdir(mode=0o700, exist_ok=True)
 
-    write_atomic(inventory_path, inventory_text, 0o600)
+    publish([
+        (inventory_path, inventory_text, 0o600),
+        (hosts_path, hosts_text, 0o600),
+        (endpoint_path, endpoint_text, endpoint_mode),
+        (probe_path, probe_text, probe_mode),
+    ])
     print(inventory_message)
-    write_atomic(hosts_path, hosts_text, 0o600)
-    print('Refreshed private DNS mapping from Terraform outputs.')
+    print('Refreshed private DNS mapping and monitoring targets. Review manifests before sync.')
 
-    # Write actual monitoring targets for subsequent reviewed GitOps commit/sync.
-    write_atomic(endpoint_path, endpoint_text, endpoint_mode)
-    print('Updated tracked monitoring EndpointSlice: review and commit the actual targets before sync.')
-    write_atomic(probe_path, probe_text, probe_mode)
-    print('Refreshed public game probe addresses from actual Terraform outputs.')
 
 
 if __name__ == '__main__':
