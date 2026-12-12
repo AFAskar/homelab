@@ -1,12 +1,20 @@
 # OCI game nodes and nested Windows lab
 
-Manage three Ubuntu 26.04 LTS hosts with one Terraform root at `oci/terraform/`:
+Use the Terraform root at `oci/terraform/` to manage the retained ARM64 host.
+Set `enable_paid_wings = true` in the private Terraform variables only when
+provisioning the optional billable E6 hosts. The Windows lab requires wings-02.
+Review the cost projection before enabling the paid hosts.
+
+| Host | Shape / architecture | OCPUs / RAM | Boot / data |
+|---|---|---|---|
+| wings-04 / Thor | Existing A1 / arm64 | 4 / 24 GB | Existing 100 GB |
+
+When paid Wings is enabled, Terraform adds:
 
 | Host | Shape / architecture | OCPUs / RAM | Boot / data |
 |---|---|---|---|
 | wings-01 | E6.Flex / amd64 | 4 / 32 GB | 50 / 400 GB |
 | wings-02 | E6.Flex / amd64 | 2 / 34 GB | 50 / 200 GB |
-| wings-04 / Thor | Existing A1 / arm64 | 4 / 24 GB | Existing 100 GB |
 
 Pelican Panel runs in the existing homelab Kubernetes cluster. All hosts run Wings continuously. Wings-02 also runs KVM/libvirt for on-demand Windows guests; no fourth OCI instance is needed. Windows disks, firmware variables, TPM state and saved RAM live under `/srv/pelican/lab` on the existing data volume. A guest start/save never stops or reboots the Linux host.
 

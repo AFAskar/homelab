@@ -4,12 +4,12 @@ output "wings_instances" {
   })
 }
 output "lab_host" {
-  description = "Nested KVM shares wings-02; guest lifecycle must never stop this host."
-  value = {
+  description = "Nested KVM host when the paid Wings nodes are enabled."
+  value = var.enable_paid_wings ? {
     id                = oci_core_instance.wings["wings-02"].id
     private_ip        = oci_core_instance.wings["wings-02"].private_ip
     shared_with_wings = true
-  }
+  } : null
 }
 output "data_volumes" { value = { for k, v in oci_core_volume.wings : k => { id = v.id, device = oci_core_volume_attachment.wings[k].device } } }
 output "network" {
