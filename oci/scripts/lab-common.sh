@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 oci_tf_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../terraform" && pwd)
-lab_json=$(terraform -chdir="$oci_tf_root" output -json lab_host)
+lab_json=$(terraform -chdir="$oci_tf_root" output -json |
+  python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("lab_host", {}).get("value")))')
+[[ $lab_json != null ]] || { echo 'No Terraform-managed lab host.' >&2; exit 2; }
 lab_id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$lab_json")
 lab_ip=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["private_ip"])' <<<"$lab_json")
 [[ $lab_id == ocid1.instance.* ]] || { echo 'No Terraform-managed lab host.' >&2; exit 2; }

@@ -10,6 +10,11 @@ variable "vcn_ocid" { type = string }
 variable "wings_subnet_ocid" { type = string }
 variable "windows_subnet_ocid" { type = string }
 variable "availability_domain" { type = string }
+variable "enable_paid_wings" {
+  description = "Opt in to the two billable E6 Wings instances and their data volumes."
+  type        = bool
+  default     = false
+}
 variable "ubuntu_image_ocid" {
   description = "Region-specific Canonical Ubuntu 26.04 x86_64 image verified against E6.Flex. No automatic latest/fallback."
   type        = string
