@@ -11,15 +11,28 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def guard_assertion(play, guard_id):
+    matches = []
+    for task in play['tasks']:
+        if 'ansible.builtin.assert' not in task:
+            continue
+        tags = task.get('tags', [])
+        if isinstance(tags, str):
+            tags = [tags]
+        if guard_id in tags:
+            matches.append(task['ansible.builtin.assert']['that'])
+    if len(matches) != 1:
+        raise AssertionError(f'Expected exactly one assert task tagged {guard_id!r}, found {len(matches)}')
+    return matches[0]
+
+
 class MigrationGuards(unittest.TestCase):
     def test_foreign_state_and_sd_requirements(self):
         play = yaml.safe_load((ROOT / 'homelab/ansible/cluster.yaml').read_text())[0]
-        assertions = {task['name']: task['ansible.builtin.assert']['that']
-                      for task in play['tasks'] if 'ansible.builtin.assert' in task}
-        server = assertions['Refuse a foreign standalone server datastore']
-        agent = assertions['Refuse a foreign agent installation']
-        unidentified = assertions['Refuse unidentified existing server state']
-        storage = assertions['Refuse embedded etcd on the Pi SD card']
+        server = guard_assertion(play, 'migration_guard_foreign_server')
+        agent = guard_assertion(play, 'migration_guard_foreign_agent')
+        unidentified = guard_assertion(play, 'migration_guard_unidentified_server')
+        storage = guard_assertion(play, 'migration_guard_sdcard')
         cases = [
             ('foreign server', server, False,
              {'ha_server_ca': {'stat': {'exists': True, 'checksum': 'foreign'}}}),

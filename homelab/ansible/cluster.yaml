@@ -36,6 +36,8 @@
         that: "ha_allow_sdcard | bool or not ha_storage.stdout.split()[0].startswith('/dev/mmcblk')"
         fail_msg: Prefer SSD storage, or explicitly set ha_allow_sdcard=true for the existing SD card and follow the backup procedure.
       when: inventory_hostname == 'rpi4'
+      tags:
+        - migration_guard_sdcard
     - name: Inspect any server CA before writing join configuration
       ansible.builtin.stat:
         path: '{{ k3s_data_dir }}/server/tls/server-ca.crt'
@@ -48,6 +50,8 @@
           ha_server_ca.stat.checksum == hostvars[k3s_bootstrap_host].ha_server_ca.stat.checksum
         fail_msg: This server belongs to another cluster. Inventory, back up and explicitly retire it using the runbook; no files were overwritten.
       when: inventory_hostname != k3s_bootstrap_host
+      tags:
+        - migration_guard_foreign_server
     - name: Inspect the current agent CA
       ansible.builtin.stat:
         path: '{{ k3s_data_dir }}/agent/server-ca.crt'
@@ -59,6 +63,8 @@
           not ha_agent_ca.stat.exists or
           ha_agent_ca.stat.checksum == hostvars[k3s_bootstrap_host].ha_server_ca.stat.checksum
       when: inventory_hostname != k3s_bootstrap_host
+      tags:
+        - migration_guard_foreign_agent
     - name: Inspect datastore presence independently of its CA
       ansible.builtin.stat:
         path: '{{ k3s_data_dir }}/server/db'
@@ -66,6 +72,8 @@
     - name: Refuse unidentified existing server state
       ansible.builtin.assert:
         that: not ha_datastore.stat.exists or ha_server_ca.stat.exists
+      tags:
+        - migration_guard_unidentified_server
     - name: Inspect existing managed configuration
       ansible.builtin.stat:
         path: /etc/rancher/k3s/config.yaml
