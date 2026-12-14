@@ -79,7 +79,7 @@ spec:
                   echo "Local changes and newer remote sheets require reconciliation." >&2
                   exit 1
                 fi
-                git merge --quiet --ff-only FETCH_HEAD
+                git merge --quiet --ff-only --no-overwrite-ignore FETCH_HEAD
               fi
               unset GIT_SSH_COMMAND
               exec /usr/local/bin/mpmb-reader serve
