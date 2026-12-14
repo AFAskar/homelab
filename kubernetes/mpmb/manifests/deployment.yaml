@@ -1,20 +1,20 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: mpmb-reader
+  name: mpmb-reader-git
   labels:
-    app.kubernetes.io/name: mpmb-reader
+    app.kubernetes.io/name: mpmb-reader-git
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app.kubernetes.io/name: mpmb-reader
+      app.kubernetes.io/name: mpmb-reader-git
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: mpmb-reader
+        app.kubernetes.io/name: mpmb-reader-git
     spec:
       nodeSelector:
         kubernetes.io/arch: amd64
@@ -31,7 +31,7 @@ spec:
             - /bin/sh
             - -ec
             - |
-              chown -R 1000:1000 /data/sheets
+              chown 1000:1000 /data/sheets
               chmod 0750 /data/sheets
               cp /etc/mpmb-git-secret/id_ed25519 /etc/mpmb-git/id_ed25519
               cp /etc/mpmb-git-secret/known_hosts /etc/mpmb-git/known_hosts
@@ -53,6 +53,36 @@ spec:
         - name: mpmb-reader
           image: ghcr.io/afaskar/mpmpacrobatlinux:sha-960d57b@sha256:ccdf15433d8bbfb0067da13388c9266d1234b41bb2636dd35ef4ac4fb95b5ec1
           imagePullPolicy: IfNotPresent
+          # Only start on a confirmed checkout. The reader otherwise permits
+          # an empty library on initial clone failure.
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              export GIT_TERMINAL_PROMPT=0
+              export GIT_SSH_COMMAND="ssh -i $MPMB_GIT_SSH_KEY -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$MPMB_GIT_KNOWN_HOSTS -o ConnectTimeout=10"
+              if [ ! -e "$MPMB_DATA_DIR" ]; then
+                stage=$(mktemp -d /data/sheets/.clone.XXXXXXXX)
+                trap 'rm -rf -- "$stage"' EXIT
+                git clone --quiet --branch "$MPMB_GIT_BRANCH" -- "$MPMB_GIT_REPO" "$stage"
+                mv -T -- "$stage" "$MPMB_DATA_DIR"
+                trap - EXIT
+              fi
+              cd "$MPMB_DATA_DIR"
+              test "$(git branch --show-current)" = "$MPMB_GIT_BRANCH"
+              test "$(git remote get-url origin)" = "$MPMB_GIT_REPO"
+              git fetch --quiet origin "refs/heads/$MPMB_GIT_BRANCH"
+              if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
+                # Preserve local changes for recovery if another node advanced the branch.
+                changes=$(git status --porcelain)
+                if [ -n "$changes" ]; then
+                  echo "Local changes and newer remote sheets require reconciliation." >&2
+                  exit 1
+                fi
+                git merge --quiet --ff-only FETCH_HEAD
+              fi
+              unset GIT_SSH_COMMAND
+              exec /usr/local/bin/mpmb-reader serve
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
@@ -70,7 +100,7 @@ spec:
             - name: MPMB_SERVE_BIND
               value: "0.0.0.0:8080"
             - name: MPMB_DATA_DIR
-              value: "/data/sheets"
+              value: "/data/sheets/library"
             - name: MPMB_GIT_REPO
               value: "git@github.com:AFAskar/mpmb-characters.git"
             - name: MPMB_GIT_BRANCH
@@ -84,7 +114,7 @@ spec:
             - name: MPMB_GIT_AUTHOR_EMAIL
               value: "mpmb-reader@home.internal"
             - name: MPMB_GIT_AUTO_SYNC_SECS
-              value: "300"
+              value: "15"
             - name: MPMB_ALLOW_UNAUTHENTICATED
               value: "1"
           volumeMounts:
@@ -102,6 +132,12 @@ spec:
             limits:
               cpu: "2"
               memory: 1536Mi
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
           readinessProbe:
             httpGet:
               path: /healthz
@@ -116,8 +152,11 @@ spec:
             periodSeconds: 30
       volumes:
         - name: sheets
-          persistentVolumeClaim:
-            claimName: mpmb-sheets
+          # Persistent working copy per host. The private Git branch follows
+          # the workload. Keep the original PVC intact for offline recovery.
+          hostPath:
+            path: /var/lib/mpmb-reader
+            type: DirectoryOrCreate
         - name: tmp
           emptyDir: {}
         - name: git-ssh-secret
