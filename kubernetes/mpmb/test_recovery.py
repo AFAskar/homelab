@@ -10,6 +10,15 @@ import yaml
 
 
 class RecoveryTest(unittest.TestCase):
+    def test_reader_and_volume_setup_pull_latest_on_start(self):
+        manifest = Path(__file__).parent / "manifests/deployment.yaml"
+        pod = yaml.safe_load(manifest.read_text())["spec"]["template"]["spec"]
+        for group, name in (("initContainers", "volume-permissions"), ("containers", "mpmb-reader")):
+            with self.subTest(container=name):
+                container = next(c for c in pod[group] if c["name"] == name)
+                self.assertEqual(container["image"], "ghcr.io/afaskar/mpmpacrobatlinux:latest")
+                self.assertEqual(container["imagePullPolicy"], "Always")
+
     def test_restart_and_relocation(self):
         manifest = Path(__file__).parent / "manifests/deployment.yaml"
         container = yaml.safe_load(manifest.read_text())["spec"]["template"]["spec"]["containers"][0]

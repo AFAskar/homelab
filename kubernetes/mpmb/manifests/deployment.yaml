@@ -26,7 +26,8 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: volume-permissions
-          image: ghcr.io/afaskar/mpmpacrobatlinux:sha-960d57b@sha256:ccdf15433d8bbfb0067da13388c9266d1234b41bb2636dd35ef4ac4fb95b5ec1
+          image: ghcr.io/afaskar/mpmpacrobatlinux:latest
+          imagePullPolicy: Always
           command:
             - /bin/sh
             - -ec
@@ -51,8 +52,8 @@ spec:
               mountPath: /etc/mpmb-git
       containers:
         - name: mpmb-reader
-          image: ghcr.io/afaskar/mpmpacrobatlinux:sha-960d57b@sha256:ccdf15433d8bbfb0067da13388c9266d1234b41bb2636dd35ef4ac4fb95b5ec1
-          imagePullPolicy: IfNotPresent
+          image: ghcr.io/afaskar/mpmpacrobatlinux:latest
+          imagePullPolicy: Always
           # Only start on a confirmed checkout. The reader otherwise permits
           # an empty library on initial clone failure.
           command:
