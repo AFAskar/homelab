@@ -61,8 +61,13 @@ spec:
             - |
               export GIT_TERMINAL_PROMPT=0
               export GIT_SSH_COMMAND="ssh -i $MPMB_GIT_SSH_KEY -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$MPMB_GIT_KNOWN_HOSTS -o ConnectTimeout=10"
+              # Serialize startup on this host. A crash releases the lock,
+              # so the next start can safely discard only our staging path.
+              exec 9>>/data/sheets/.startup.lock
+              flock -n 9 || { echo "Another reader is starting here." >&2; exit 1; }
+              stage=/data/sheets/.clone-stage
+              rm -rf -- "$stage"
               if [ ! -e "$MPMB_DATA_DIR" ]; then
-                stage=$(mktemp -d /data/sheets/.clone.XXXXXXXX)
                 trap 'rm -rf -- "$stage"' EXIT
                 git clone --quiet --branch "$MPMB_GIT_BRANCH" -- "$MPMB_GIT_REPO" "$stage"
                 mv -T -- "$stage" "$MPMB_DATA_DIR"
@@ -81,6 +86,7 @@ spec:
                 fi
                 git merge --quiet --ff-only --no-overwrite-ignore FETCH_HEAD
               fi
+              exec 9>&-
               unset GIT_SSH_COMMAND
               exec /usr/local/bin/mpmb-reader serve
           securityContext:

@@ -1,4 +1,5 @@
 """Exercise the deployment startup script using only synthetic, local Git data."""
+import fcntl
 import os
 from pathlib import Path
 import subprocess
@@ -38,11 +39,21 @@ class RecoveryTest(unittest.TestCase):
         git(remote, "init", "-b", "main")
         commit(remote, "original")
         clean, dirty, ignored, ahead = [base / name for name in ("clean", "dirty", "ignored", "ahead")]
+        stage = clean / ".clone-stage"
+        stage.mkdir(parents=True)
+        partial = stage / "partial"
+        partial.touch()
+        with (clean / ".startup.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            start(clean, ok=False)
+            self.assertTrue(partial.exists())
         for host in (clean, dirty, ignored, ahead):
             start(host)
+        self.assertFalse(stage.exists())
         (dirty / "library/sheet.pdf").write_text("pending")
         (ignored / "library/.git/info/exclude").write_text("extra.pdf\n")
         (ignored / "library/extra.pdf").write_text("private")
+        git(ignored / "library", "check-ignore", "-q", "extra.pdf")
         commit(ahead / "library", "local")
         start(ahead)
         (remote / "extra.pdf").write_text("other")
