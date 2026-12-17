@@ -8,3 +8,39 @@ metadata:
 data:
   kustomize.buildOptions: "--enable-alpha-plugins --enable-exec"
   accounts.homepage: apiKey
+  # External services use Git-managed EndpointSlices. Reconcile address,
+  # port and service-label changes as well as missing slices.
+  # Set an explicit empty filter. Omitting a co-owned key can retain its live value.
+  resource.customizations.ignoreResourceUpdates.discovery.k8s.io_EndpointSlice: |
+    jsonPointers: []
+  # This value replaces the entire upstream string. Keep all other exclusions.
+  resource.exclusions: |
+    - apiGroups: [""]
+      kinds: [Endpoints]
+    - apiGroups: [coordination.k8s.io]
+      kinds: [Lease]
+    - apiGroups: [authentication.k8s.io, authorization.k8s.io]
+      kinds:
+        - SelfSubjectReview
+        - TokenReview
+        - LocalSubjectAccessReview
+        - SelfSubjectAccessReview
+        - SelfSubjectRulesReview
+        - SubjectAccessReview
+    - apiGroups: [certificates.k8s.io]
+      kinds: [CertificateSigningRequest]
+    - apiGroups: [cert-manager.io]
+      kinds: [CertificateRequest]
+    - apiGroups: [cilium.io]
+      kinds: [CiliumIdentity, CiliumEndpoint, CiliumEndpointSlice]
+    - apiGroups: [kyverno.io, reports.kyverno.io, wgpolicyk8s.io]
+      kinds:
+        - PolicyReport
+        - ClusterPolicyReport
+        - EphemeralReport
+        - ClusterEphemeralReport
+        - AdmissionReport
+        - ClusterAdmissionReport
+        - BackgroundScanReport
+        - ClusterBackgroundScanReport
+        - UpdateRequest
