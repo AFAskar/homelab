@@ -34,6 +34,21 @@ spec:
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - FOWNER
+                - DAC_OVERRIDE
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
           volumeMounts:
             - name: data
               mountPath: /data
@@ -61,7 +76,7 @@ spec:
               value: /data
             - name: ND_PORT
               value: "4533"
-            - name: ND_SCANSCHEDULE
+            - name: ND_SCANNER_SCHEDULE
               value: "@every 15m"
             - name: ND_LOGLEVEL
               value: info
