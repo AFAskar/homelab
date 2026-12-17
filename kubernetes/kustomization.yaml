@@ -14,4 +14,5 @@ resources:
   - homepage/homepage.yaml
   - pelican/pelican.yaml
   - mpmb/mpmb.yaml
+  - navidrome/navidrome.yaml
   - cyberpunk-tcg/cyberpunk-tcg.yaml
