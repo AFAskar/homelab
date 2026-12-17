@@ -5,6 +5,7 @@ resources:
   - argocd/argocd.yaml
   - coredns/coredns.yaml
   - externalService/externalService.yaml
+  - privateRoutes/privateRoutes.yaml
   - monitoring/monitoring.yaml
   - traefik/traefik.yaml
   - cert-manager/cert-manager.yaml

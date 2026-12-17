@@ -1,0 +1,123 @@
+apiVersion: ENC[AES256_GCM,data:jKw=,iv:YsLZvBEfXvQzN7xbUyJfYUrKOFj3GcEiT7hNNZk90Ic=,tag:jFxswZQxQ+DXbguk+T/jBA==,type:str]
+kind: ENC[AES256_GCM,data:k26/HKRa7Q==,iv:SJRJAMB4le/Q5bzkh5YGew+Y7iqcsUz6yX1B69jfZuA=,tag:FZ6aeQ/3WCVfAUNWTaB/EQ==,type:str]
+metadata:
+    name: ENC[AES256_GCM,data:r699xhY=,iv:ZQ6uVfvqHdfwR2WnZJvGzN+d/5UA2DRPDCIQlxH93bU=,tag:wjWqbbo/LeXvoZQBZkuDcA==,type:str]
+    annotations:
+        traefik.ingress.kubernetes.io/service.serversscheme: ENC[AES256_GCM,data:3Kf+sQQ=,iv:cW/u8CDiW9m3PVYXwn7i6wuKq99/0/ALIAGglzeq3IE=,tag:fitD0Cvs6QASDYc8QGevMA==,type:str]
+        traefik.ingress.kubernetes.io/service.serverstransport: ENC[AES256_GCM,data:Cya3UMfJgnnKfWiJzdiy8L/FBd/U7hvsmw==,iv:Cs4O/TMDhdeWdoCPvaQf3Jd4SIomuKyuT/m6JGcyqDg=,tag:eKMo/u2OLQOPcEMfH9jsng==,type:str]
+spec:
+    ports:
+        - name: ENC[AES256_GCM,data:AyUqLUc=,iv:dRwryzSsSSwTfOLH/H/tFLA2FugBMhh+3usSB8vVYMo=,tag:2rD2Dp/zlB3gK7lWb4PzoA==,type:str]
+          protocol: ENC[AES256_GCM,data:EC2T,iv:QufYZM7TF+LYlPi5I5sVI3llUXOaP3dFScnxek76KrE=,tag:U2Z/ORYZqVyMOi8rfuOSGg==,type:str]
+          port: ENC[AES256_GCM,data:jGI7kA==,iv:9RXj0vZN+uQn5JxbXl1BSI+qr6WcdJAwmh6OMdLln10=,tag:T6fCyS4saNKKCgoGw/c2Aw==,type:int]
+          targetPort: ENC[AES256_GCM,data:8ts55Q==,iv:N8UZLNckJT3PnO1iDtdNDHUYaHHbRqQUmlJZaot30Ko=,tag:59tE6I9KxgwA2boLVU5ePw==,type:int]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBWeXVEMWxoU3UzVERhYTR4
+            NHJFSW5yYTFyUG9HRnY3VW9iN0ZOVSsvVGprCjdZSHBFT1dOM1RmUkxMQ1Q1bk5p
+            RHBWcjl1bE1MamZQbG9ZbTRLcmlVVFkKLS0tIGR2eGhUNFBrSWFFTkJEdDcremdv
+            Z3lkMHZpbWxiL0U1dGlBMUc3dFdMNlUKBSf7b2LJHg9c5tBvmVccMli6wNVvNmzY
+            ABAU9s8MOWtPHCqB4fTQqkjBqM9FZqVRneCzs4f3FOsFFXtQGzy0Tg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1jen8prarmxledprxuwyxjcwlx84xklyp7pulvqrjf7ms04ll3pzqnjuk37
+    lastmodified: "2026-12-17T14:46:09Z"
+    mac: ENC[AES256_GCM,data:zadA/MfBJDtuQSQsii+T7V0pthfM7644mh34fbf0IbfaTlP5BR9hoU4q15fBWLqueixVTQqSL9eP9q0uce00teFW3ondJbVGybl53JRDB/j8CpRjWFaWkEZZ1ABUu73XSL3lEXa0ZV6KP5+JnL8XhBh6ynkehCUWbTWVdsPrmAA=,iv:HxmC2FDfbZzK8QeHVezpJourvORaG8EqDqgxyxoDlR0=,tag:sAh4j0Z3pPyojzmxWXSXtQ==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3
+---
+apiVersion: ENC[AES256_GCM,data:BDOCIb+KhasuHslsjKD+zWS+pg==,iv:Eb5ULFMLiE1C7YMfjd8vnckzShQxWMTvU2NE+bi8Y7w=,tag:UCWLa/Vha6ckY63hOFqVRQ==,type:str]
+kind: ENC[AES256_GCM,data:LaM5xE8vX+GAjxdi6A==,iv:GiOMYAfRDeH/gQ8d6m5eafIji9RgTx2nRZdcFWcgfkY=,tag:UCG72mPOec69bFGA3bJXZQ==,type:str]
+metadata:
+    name: ENC[AES256_GCM,data:+zhcMMk=,iv:B2WPjvZcbYEBhaglt1xJ7j0o6JVrCrH9YpE1jU8MvIo=,tag:bOKmObKJopIHR/CN96sCVQ==,type:str]
+    labels:
+        kubernetes.io/service-name: ENC[AES256_GCM,data:zEf8XdU=,iv:KQiu/96IJSGip/sXG/mjyerw36V/JRVgP/fpxdWYMBU=,tag:qnMc6k3JgYfGDUWfWHCB9g==,type:str]
+        endpointslice.kubernetes.io/managed-by: ENC[AES256_GCM,data:5h4pe3WQkjx2+yWSyKiWc7Ts,iv:aq0poruBIJH6p6Dd11hGEXz1QvlQNll2GYktpR/zVcA=,tag:EF6wcBuMIVfh7YfliWq66A==,type:str]
+addressType: ENC[AES256_GCM,data:SGifcw==,iv:4JIDsZ6/yI7+XLvxwm3CoIpSn9Ezk0P6SSCFyHX5XxQ=,tag:5AqTZbNtDVXOCCFolIc/qw==,type:str]
+ports:
+    - name: ENC[AES256_GCM,data:wPa4jXQ=,iv:oOLGFuEIylntOSqWy6CYB8S0JzvUkMSmhk3Uz3C0rLQ=,tag:3t26r3S59qLeOmp1IQpnOg==,type:str]
+      protocol: ENC[AES256_GCM,data:CBZY,iv:P+tGceiL46TlL1Vc14G1NfVZs+P4j1wHDy6Wms4lK3M=,tag:2Wb3mCHjpGtF0UpD9z3g5A==,type:str]
+      port: ENC[AES256_GCM,data:vf0qkQ==,iv:29/7uf9s/0VbLLGXordh1rvqgYkrhamWX7z9BgbKKzQ=,tag:1UNozH0KDpyLGmew27YYSA==,type:int]
+endpoints:
+    - addresses:
+        - ENC[AES256_GCM,data:T4GR4ymzK0qy3Vw=,iv:bNon2kQl3J/qxaVZ9qGHUvFUMa50z4kH6agjP9h5y+o=,tag:P1T9k0zJ6mwG3PtYY3QH3g==,type:str]
+      conditions:
+        ready: ENC[AES256_GCM,data:Ig98vQ==,iv:ImL6kcltPNFw2ahieHCQ5rhrPFEqsgvpUBnFNW8u/2E=,tag:h05nEt/MQbDxPYXRS58/lA==,type:bool]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBWeXVEMWxoU3UzVERhYTR4
+            NHJFSW5yYTFyUG9HRnY3VW9iN0ZOVSsvVGprCjdZSHBFT1dOM1RmUkxMQ1Q1bk5p
+            RHBWcjl1bE1MamZQbG9ZbTRLcmlVVFkKLS0tIGR2eGhUNFBrSWFFTkJEdDcremdv
+            Z3lkMHZpbWxiL0U1dGlBMUc3dFdMNlUKBSf7b2LJHg9c5tBvmVccMli6wNVvNmzY
+            ABAU9s8MOWtPHCqB4fTQqkjBqM9FZqVRneCzs4f3FOsFFXtQGzy0Tg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1jen8prarmxledprxuwyxjcwlx84xklyp7pulvqrjf7ms04ll3pzqnjuk37
+    lastmodified: "2026-12-17T14:46:09Z"
+    mac: ENC[AES256_GCM,data:zadA/MfBJDtuQSQsii+T7V0pthfM7644mh34fbf0IbfaTlP5BR9hoU4q15fBWLqueixVTQqSL9eP9q0uce00teFW3ondJbVGybl53JRDB/j8CpRjWFaWkEZZ1ABUu73XSL3lEXa0ZV6KP5+JnL8XhBh6ynkehCUWbTWVdsPrmAA=,iv:HxmC2FDfbZzK8QeHVezpJourvORaG8EqDqgxyxoDlR0=,tag:sAh4j0Z3pPyojzmxWXSXtQ==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3
+---
+apiVersion: ENC[AES256_GCM,data:49KaqH0Xz1jGnoRmqJes4NEdng==,iv:RQcsIza7gWl/SZaWVsManTOLqCVQDuGqRK5+yf68frw=,tag:UbcJQWbZnNhCmivWv105vA==,type:str]
+kind: ENC[AES256_GCM,data:Z3exD8yeUC1D93ly9jGVUg==,iv:Toloux7tXHaCb6xj6AxJn67pHb+z5VF3/V6PurOW6o8=,tag:gkvUZQ4B21/ZlN0xZLQcOA==,type:str]
+metadata:
+    name: ENC[AES256_GCM,data:xm/gEjE=,iv:7SvpkM2g04kFZH96uE/taIJhydxcnqKTqjLi4KkiAgg=,tag:E+a7F4/oDlm8EaIEbra7nQ==,type:str]
+spec:
+    serverName: ENC[AES256_GCM,data:gJC/ZuIMQzS/YOw=,iv:q7rtNI4SHpEKJTynJXaoznL43zJoWQ/4QOxdaQlK5Ho=,tag:Gf+4rzQsqJG/G/O3hM9bUQ==,type:str]
+    rootCAs:
+        - configMap: ENC[AES256_GCM,data:N3XwjLG1V+jZFg==,iv:1TZRq4tHw1nzhVfEpZExIAgMLpgQMp/25EYxDCikH+0=,tag:9Fdy+CLUCJ9pFCnOVyqV2Q==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBWeXVEMWxoU3UzVERhYTR4
+            NHJFSW5yYTFyUG9HRnY3VW9iN0ZOVSsvVGprCjdZSHBFT1dOM1RmUkxMQ1Q1bk5p
+            RHBWcjl1bE1MamZQbG9ZbTRLcmlVVFkKLS0tIGR2eGhUNFBrSWFFTkJEdDcremdv
+            Z3lkMHZpbWxiL0U1dGlBMUc3dFdMNlUKBSf7b2LJHg9c5tBvmVccMli6wNVvNmzY
+            ABAU9s8MOWtPHCqB4fTQqkjBqM9FZqVRneCzs4f3FOsFFXtQGzy0Tg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1jen8prarmxledprxuwyxjcwlx84xklyp7pulvqrjf7ms04ll3pzqnjuk37
+    lastmodified: "2026-12-17T14:46:09Z"
+    mac: ENC[AES256_GCM,data:zadA/MfBJDtuQSQsii+T7V0pthfM7644mh34fbf0IbfaTlP5BR9hoU4q15fBWLqueixVTQqSL9eP9q0uce00teFW3ondJbVGybl53JRDB/j8CpRjWFaWkEZZ1ABUu73XSL3lEXa0ZV6KP5+JnL8XhBh6ynkehCUWbTWVdsPrmAA=,iv:HxmC2FDfbZzK8QeHVezpJourvORaG8EqDqgxyxoDlR0=,tag:sAh4j0Z3pPyojzmxWXSXtQ==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3
+---
+apiVersion: ENC[AES256_GCM,data:hsaRS2PyLa+OjeXp6o8kQROja8A=,iv:tF1iww91XwKHoVpJY50aLcObUgHE5jdeKnh6XmSxkeA=,tag:Dyk8vIY1IczKz+hGjWYiDA==,type:str]
+kind: ENC[AES256_GCM,data:TTUrefIVig==,iv:vNFJhvy6vjBJu1cugsPYD8fFIoIitkiVwbTrob8CxWk=,tag:+BoSqCejFLi9gsN6+Jr+9g==,type:str]
+metadata:
+    name: ENC[AES256_GCM,data:YuWy/Lk=,iv:lnabhg6FYdymQ1KOREQ4vZzLs2jXKYHqF+ZSXT+3Inw=,tag:XO6LyKJjMrc3UVVN9itfeQ==,type:str]
+    annotations:
+        traefik.ingress.kubernetes.io/router.entrypoints: ENC[AES256_GCM,data:rz+f0XvLIWz/,iv:rUYSTELktq2rUFvz2YGM6s2rTHnrcSjxstxM4K1VKgo=,tag:61+38RBWXM8jUsbKv3pa9Q==,type:str]
+spec:
+    ingressClassName: ENC[AES256_GCM,data:fNbYbElmxw==,iv:9UpFaG5223RrzJGPmcGVg34DtKNg61Bcs1VfrnpPYqI=,tag:DRelLULKM64EECUyg+pAFA==,type:str]
+    tls:
+        - hosts:
+            - ENC[AES256_GCM,data:fpdQRM55LZlECzGUFvy0bC+63Q==,iv:L0Bletu7EEB/FOpawQKKE7RU0GB9nT64f+3Hj+Uq2zo=,tag:j0zFZ/r2A+0ANACweMPgHA==,type:str]
+    rules:
+        - host: ENC[AES256_GCM,data:pSoDJCL63h3+gEj/CHywVHFt1A==,iv:UMuFResUfoblWykxL5dRor0VSBwhs7Hq3Lb7bG4ofi8=,tag:i8Lv2y6Ae0b9qKq91atSiQ==,type:str]
+          http:
+            paths:
+                - path: ENC[AES256_GCM,data:3w==,iv:0Gjj6YxlDSGa/sJnD1oBuwMb8f+RccCZKh+isdHpY6k=,tag:riSKiqqbbgJs82l3IzZ0vw==,type:str]
+                  pathType: ENC[AES256_GCM,data:J7m0ZxFi,iv:A8Ycf+av2oc9+cfwnrxXDyZ3UxwnmZsn11XOiwVYTcQ=,tag:iHphT8FZb1fXP6Ruw0HehA==,type:str]
+                  backend:
+                    service:
+                        name: ENC[AES256_GCM,data:qY0bdH8=,iv:8n0SahUYU7haEgxML1CMe+Su0vBiMcPJidkxn26cxyg=,tag:mQqAJCfC2cmaVQLwRe4Dnw==,type:str]
+                        port:
+                            name: ENC[AES256_GCM,data:t9jAqsM=,iv:VRZ/P5jNALJxDozMWbgIqtm4QY7oGJf8h1Vz1T16I3U=,tag:UOHGEDkQ3kTncFyswd43nQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBWeXVEMWxoU3UzVERhYTR4
+            NHJFSW5yYTFyUG9HRnY3VW9iN0ZOVSsvVGprCjdZSHBFT1dOM1RmUkxMQ1Q1bk5p
+            RHBWcjl1bE1MamZQbG9ZbTRLcmlVVFkKLS0tIGR2eGhUNFBrSWFFTkJEdDcremdv
+            Z3lkMHZpbWxiL0U1dGlBMUc3dFdMNlUKBSf7b2LJHg9c5tBvmVccMli6wNVvNmzY
+            ABAU9s8MOWtPHCqB4fTQqkjBqM9FZqVRneCzs4f3FOsFFXtQGzy0Tg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1jen8prarmxledprxuwyxjcwlx84xklyp7pulvqrjf7ms04ll3pzqnjuk37
+    lastmodified: "2026-12-17T14:46:09Z"
+    mac: ENC[AES256_GCM,data:zadA/MfBJDtuQSQsii+T7V0pthfM7644mh34fbf0IbfaTlP5BR9hoU4q15fBWLqueixVTQqSL9eP9q0uce00teFW3ondJbVGybl53JRDB/j8CpRjWFaWkEZZ1ABUu73XSL3lEXa0ZV6KP5+JnL8XhBh6ynkehCUWbTWVdsPrmAA=,iv:HxmC2FDfbZzK8QeHVezpJourvORaG8EqDqgxyxoDlR0=,tag:sAh4j0Z3pPyojzmxWXSXtQ==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3
