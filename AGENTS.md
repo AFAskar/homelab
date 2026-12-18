@@ -71,6 +71,16 @@ TPM, Secure Boot and access checks in scope.
   appropriate comments rather than the PR description.
 - Keep generated evidence, state, plans and raw run logs ignored and private.
 
+# Recovery and secret encryption
+
+- Store everything needed to rebuild or recover a service or host in Git.
+- Encrypt anything secret or sensitive (credentials, private workload manifests
+  and routes, private host stack files and recovery runbooks) with SOPS using
+  the repository's `.sops.yaml` age key.
+- Keep public commit messages, branch names, PR descriptions, and public docs
+  generic for SOPS-encrypted private workloads so they do not disclose hidden
+  service names or routes.
+
 # Publication privacy and PR attribution
 
 - Treat information learned while inspecting the user's environment as private

@@ -4,3 +4,5 @@ creation_rules:
     encrypted_regex: ^(data|stringData)$
   - path_regex: .*\.route\.sops\.yaml$
     age: age1jen8prarmxledprxuwyxjcwlx84xklyp7pulvqrjf7ms04ll3pzqnjuk37
+  - path_regex: ^docker/freyr-private/.*\.sops$
+    age: age1jen8prarmxledprxuwyxjcwlx84xklyp7pulvqrjf7ms04ll3pzqnjuk37
