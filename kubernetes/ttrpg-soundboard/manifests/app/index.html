@@ -435,7 +435,7 @@
       const durMs = fadeSec * 1000;
 
       function step(now) {
-        const p = Math.min(1, (now - startTime) / durMs);
+        const p = Math.max(0, Math.min(1, (now - startTime) / durMs));
         // Equal-power-ish curve, always scaled by live masterVolume
         newDeck.volume = Math.sin(p * Math.PI * 0.5) * targetVol();
         if (!oldDeck.paused) {
@@ -498,7 +498,7 @@
     // Smooth 1.2s fade in
     const t0 = performance.now();
     const fadeIn = now => {
-      const p = Math.min(1, (now - t0) / 1200);
+      const p = Math.max(0, Math.min(1, (now - t0) / 1200));
       if (ambienceLayers.get(track.id) !== entry) return;
       audio.volume = entry.muted ? 0 : p * entry.vol * masterVolume;
       if (p < 1) requestAnimationFrame(fadeIn);
@@ -521,7 +521,7 @@
     const retiring = { audio: entry.audio, rafId: null };
     retiringAmbience.add(retiring);
     const fadeOut = now => {
-      const p = Math.min(1, (now - t0) / 1000);
+      const p = Math.max(0, Math.min(1, (now - t0) / 1000));
       entry.audio.volume = Math.max(0, Math.min(1, (1 - p) * startGain * masterVolume));
       if (p < 1) {
         retiring.rafId = requestAnimationFrame(fadeOut);
@@ -598,7 +598,7 @@
     const sfxStarts = Array.from(activeSfx).map(a => ({ a, g: a.paused ? 0 : normGain(a.volume) }));
     const t0 = performance.now();
     function stepMusic(now) {
-      const p = Math.min(1, (now - t0) / durMs);
+      const p = Math.max(0, Math.min(1, (now - t0) / durMs));
       for (const item of deckStarts) {
         if (!item.d.paused) item.d.volume = Math.max(0, Math.min(1, (1 - p) * item.g * masterVolume));
       }
@@ -614,7 +614,7 @@
       }
     }
     function stepOther(now) {
-      const p = Math.min(1, (now - t0) / durMs);
+      const p = Math.max(0, Math.min(1, (now - t0) / durMs));
       for (const item of ambStarts) {
         if (ambienceLayers.get(item.id) === item.e) {
           item.e.audio.volume = Math.max(0, Math.min(1, (1 - p) * item.g * masterVolume));
