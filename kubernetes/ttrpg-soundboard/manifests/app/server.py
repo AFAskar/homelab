@@ -97,21 +97,34 @@ STATE: LibraryState | None = None
 def safe_audio_path(rel_path: str) -> Path | None:
     if not rel_path or "\x00" in rel_path or rel_path.startswith("/") or "\\" in rel_path:
         return None
+    parts = Path(rel_path).parts
+    if not parts:
+        return None
     curr = AUDIO_ROOT
-    for part in Path(rel_path).parts:
+    last_st: os.stat_result | None = None
+    for idx, part in enumerate(parts):
         if part in ("", ".", ".."):
             return None
         curr = curr / part
-        if curr.is_symlink():
+        try:
+            st = os.lstat(curr)
+        except (FileNotFoundError, NotADirectoryError):
             return None
+        if stat.S_ISLNK(st.st_mode):
+            return None
+        is_last = idx == len(parts) - 1
+        if not is_last and not stat.S_ISDIR(st.st_mode):
+            return None
+        if is_last:
+            last_st = st
+    if last_st is None or not stat.S_ISREG(last_st.st_mode):
+        return None
     candidate = curr.resolve()
     try:
         candidate.relative_to(AUDIO_ROOT)
     except ValueError:
         return None
     if candidate.suffix.lower() not in AUDIO_EXTS:
-        return None
-    if not candidate.is_file():
         return None
     return candidate
 
@@ -228,13 +241,12 @@ class SoundboardHandler(BaseHTTPRequestHandler):
         if rec is None:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
-        file_path = safe_audio_path(rec["path"])
-
-        if file_path is None:
-            self.send_error(HTTPStatus.NOT_FOUND)
-            return
 
         try:
+            file_path = safe_audio_path(rec["path"])
+            if file_path is None:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
             flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
             fd = os.open(file_path, flags)
         except FileNotFoundError:
@@ -328,11 +340,14 @@ class SoundboardHandler(BaseHTTPRequestHandler):
                 while remaining > 0:
                     data = f.read(min(chunk_size, remaining))
                     if not data:
+                        self.close_connection = True
                         break
                     self.wfile.write(data)
                     remaining -= len(data)
         except (BrokenPipeError, ConnectionResetError):
-            pass
+            self.close_connection = True
+        except OSError:
+            self.close_connection = True
 
 
 def main() -> None:

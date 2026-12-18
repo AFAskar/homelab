@@ -169,7 +169,10 @@ class SoundboardBackendTests(unittest.TestCase):
         link_dir = self.root / "LinkedCombat"
         link_dir.symlink_to(self.root / "Combat")
 
-        # Neither symlink should be indexed by scan_library
+        # Hidden audio file (e.g. AppleDouble metadata) should also be skipped
+        (self.root / "Combat" / "._B_Battle.mp3").write_bytes(b"ID3" + b"\x00" * 16)
+
+        # Neither symlinks nor hidden files should be indexed by scan_library
         records = classifier.scan_library(self.root)
         paths = [r["path"] for r in records]
         self.assertEqual(paths, ["Combat/B_Battle.mp3"])
@@ -192,8 +195,22 @@ class SoundboardBackendTests(unittest.TestCase):
         status, _, _ = self._request("GET", "/audio/Combat/B_Battle.mp3")
         self.assertEqual(status, 404)
 
-        # Recreate file and simulate SMB EIO on os.open -> 503
+        # Recreate file and simulate SMB EIO on os.lstat inside safe_audio_path -> 503
         (self.root / "Combat" / "B_Battle.mp3").write_bytes(b"ID3" + b"\x01" * 64)
+        with mock.patch.object(
+            server.os, "lstat", side_effect=OSError(errno.EIO, "Simulated SMB I/O error")
+        ):
+            status, _, _ = self._request("GET", "/audio/Combat/B_Battle.mp3")
+            self.assertEqual(status, 503)
+
+        # Simulate TOCTOU vanish between safe_audio_path and os.open -> 404
+        with mock.patch.object(
+            server.os, "open", side_effect=FileNotFoundError(errno.ENOENT, "vanished")
+        ):
+            status, _, _ = self._request("GET", "/audio/Combat/B_Battle.mp3")
+            self.assertEqual(status, 404)
+
+        # Simulate SMB EIO on os.open -> 503
         with mock.patch.object(
             server.os, "open", side_effect=OSError(errno.EIO, "Simulated SMB I/O error")
         ):

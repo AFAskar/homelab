@@ -327,6 +327,8 @@ def scan_library(audio_root: Path) -> list[dict[str, Any]]:
             and not os.path.islink(os.path.join(dirpath, d))
         ]
         for fname in sorted(filenames):
+            if fname.startswith("."):
+                continue
             ext = os.path.splitext(fname)[1].lower()
             if ext not in AUDIO_EXTS:
                 continue
