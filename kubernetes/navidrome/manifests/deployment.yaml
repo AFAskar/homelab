@@ -70,6 +70,8 @@ spec:
               containerPort: 4533
               protocol: TCP
           env:
+            - name: ND_CONFIGFILE
+              value: /config/navidrome.toml
             - name: ND_MUSICFOLDER
               value: /music
             - name: ND_DATAFOLDER
@@ -83,6 +85,9 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: config
+              mountPath: /config
+              readOnly: true
             - name: media
               mountPath: /music
               subPath: Music/Library
@@ -112,6 +117,12 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: navidrome-data
+        - name: config
+          configMap:
+            name: navidrome-config
+            items:
+              - key: navidrome.toml
+                path: navidrome.toml
         - name: media
           persistentVolumeClaim:
             claimName: navidrome-media
