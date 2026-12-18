@@ -326,6 +326,7 @@
   let activeDeckIdx = 0;
   let currentMusicTrack = null;
   let fadeRaf = null;
+  let fadeOtherRaf = null;
 
   // Ambience layers: Map<trackId, { track, audio, vol, muted }>
   const ambienceLayers = new Map();
@@ -551,40 +552,53 @@
 
   function fadeAllOut(durMs = 2500) {
     if (fadeRaf) { cancelAnimationFrame(fadeRaf); fadeRaf = null; }
+    if (fadeOtherRaf) { cancelAnimationFrame(fadeOtherRaf); fadeOtherRaf = null; }
     const deckStarts = musicDecks.map(d => ({ d, v: d.paused ? 0 : d.volume }));
     const ambStarts = Array.from(ambienceLayers.values()).map(e => ({ e, v: e.audio.volume }));
     const sfxStarts = Array.from(activeSfx).map(a => ({ a, v: a.paused ? 0 : a.volume }));
     const t0 = performance.now();
-    function step(now) {
+    function stepMusic(now) {
       const p = Math.min(1, (now - t0) / durMs);
       for (const item of deckStarts) {
         if (!item.d.paused) item.d.volume = (1 - p) * item.v;
       }
-      for (const item of ambStarts) item.e.audio.volume = (1 - p) * item.v;
-      for (const item of sfxStarts) {
-        if (!item.a.paused) item.a.volume = (1 - p) * item.v;
-      }
       if (p < 1) {
-        fadeRaf = requestAnimationFrame(step);
+        fadeRaf = requestAnimationFrame(stepMusic);
       } else {
         for (const item of deckStarts) {
           item.d.pause();
           item.d.volume = 0;
         }
+        fadeRaf = null;
+        updateMusicUI();
+      }
+    }
+    function stepOther(now) {
+      const p = Math.min(1, (now - t0) / durMs);
+      for (const item of ambStarts) item.e.audio.volume = (1 - p) * item.v;
+      for (const item of sfxStarts) {
+        if (!item.a.paused) item.a.volume = (1 - p) * item.v;
+      }
+      if (p < 1) {
+        fadeOtherRaf = requestAnimationFrame(stepOther);
+      } else {
         clearAmbience(true);
         for (const item of sfxStarts) {
           item.a.pause();
           activeSfx.delete(item.a);
         }
-        fadeRaf = null;
-        updateMusicUI();
+        fadeOtherRaf = null;
       }
     }
-    fadeRaf = requestAnimationFrame(step);
+    fadeRaf = requestAnimationFrame(stepMusic);
+    if (ambStarts.length || sfxStarts.length) {
+      fadeOtherRaf = requestAnimationFrame(stepOther);
+    }
   }
 
   function stopAll() {
     if (fadeRaf) { cancelAnimationFrame(fadeRaf); fadeRaf = null; }
+    if (fadeOtherRaf) { cancelAnimationFrame(fadeOtherRaf); fadeOtherRaf = null; }
     musicDecks.forEach(d => { d.pause(); d.currentTime = 0; });
     clearAmbience(true);
     for (const a of activeSfx) { a.pause(); }
@@ -818,7 +832,12 @@
     tracksById = new Map(allTracks.map(t => [t.id, t]));
     const coreCnt = allTracks.filter(t => t.tier === "core").length;
     $("libStat").textContent = `${coreCnt.toLocaleString()} core / ${allTracks.length.toLocaleString()} total (${data.scan_ms}ms)`;
-    try { customScenes = JSON.parse(localStorage.getItem(LS_SCENES) || "[]"); } catch { customScenes = []; }
+    try {
+      const savedScenes = JSON.parse(localStorage.getItem(LS_SCENES) || "[]");
+      customScenes = Array.isArray(savedScenes) ? savedScenes : [];
+    } catch {
+      customScenes = [];
+    }
     initPins();
     renderScenes();
     renderPads();
