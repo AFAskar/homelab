@@ -9,3 +9,11 @@ resources:
   - deployment.yaml
   - service.yaml
   - ingress.yaml
+
+configMapGenerator:
+  - name: navidrome-config
+    options:
+      labels:
+        app.kubernetes.io/name: navidrome
+    files:
+      - navidrome.toml
