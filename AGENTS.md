@@ -87,8 +87,9 @@ TPM, Secure Boot and access checks in scope.
 - Before committing or publishing, inspect the staged diff and outgoing PR text
   for unnecessary environment details. A PR must describe its change and relevant
   validation, not the surrounding environment or conversation history.
-- Every PR created by the agent must state clearly in its description:
-  "Created by Codex on behalf of @AFAskar."
+- Every PR created by the agent must state clearly in its description who
+  created it, using the actual agent or harness name, in the form:
+  "Created by <agent or harness> on behalf of @AFAskar."
   Preserve that attribution when updating the description; do not imply the user
   personally authored the agent's work.
 
