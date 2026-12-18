@@ -92,7 +92,15 @@ SQLite/token/configuration archive into ignored `homelab/private/backups`, then
 converts POS with `cluster-init`. It preserves the existing CA and token,
 promotes Optiplex without uninstalling its agent, and joins the Pi last. Each
 server must be Ready before proceeding; do not interrupt the temporary
-two-voter stage. Reruns reconcile configuration rather than repeat conversion.
+two-voter stage. It also writes an IPv4-only `/etc/rancher/k3s/resolv.conf`
+using `k3s_upstream_nameservers` (`1.1.1.1`, `9.9.9.9`) and configures k3s
+with `resolv-conf` so CoreDNS and other `dnsPolicy: Default` pods do not
+inherit Tailscale's unreachable IPv6 MagicDNS entry or tailnet search domain,
+and reconciles the CoreDNS pod template checksum so existing CoreDNS pods
+pick up changes even after an interrupted run. Private `home.internal` lookups
+continue to use CoreDNS's `coredns-custom` forwarders (`192.168.1.28:5353` and
+`192.168.1.23:5353`) without depending on the keepalived VIP during bootstrap
+or failover. Reruns reconcile configuration rather than repeat conversion.
 
 Keepalived uses unicast VRRP (IP protocol 112) between the two frontends. Its
 health script requires authenticated local API readiness and the exact local
