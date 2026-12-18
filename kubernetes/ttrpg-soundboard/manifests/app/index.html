@@ -364,7 +364,7 @@
   ];
 
   const $ = id => document.getElementById(id);
-  const trackUrl = t => `/audio/id/${t.id}`;
+  const trackUrl = t => `/audio/id/${encodeURIComponent(t.id)}`;
 
   function fmtTime(s) {
     if (!Number.isFinite(s) || s < 0) return "0:00";
@@ -439,7 +439,7 @@
       return;
     }
     $("musicTitle").textContent = currentMusicTrack.title;
-    $("musicMeta").innerHTML = `<span class="badge ${currentMusicTrack.setting}">${currentMusicTrack.situation_label}</span> <span>${currentMusicTrack.vendor} · ${currentMusicTrack.pack}</span>`;
+    $("musicMeta").innerHTML = `<span class="badge ${escapeHtml(currentMusicTrack.setting)}">${escapeHtml(currentMusicTrack.situation_label)}</span> <span>${escapeHtml(currentMusicTrack.vendor)} · ${escapeHtml(currentMusicTrack.pack)}</span>`;
     $("musicPlayPause").textContent = deck.paused ? "▶ Play" : "⏸ Pause";
   }
 
@@ -550,19 +550,31 @@
 
   function fadeAllOut(durMs = 2500) {
     if (fadeRaf) { cancelAnimationFrame(fadeRaf); fadeRaf = null; }
-    const deck = musicDecks[activeDeckIdx];
-    const startMusic = deck.paused ? 0 : deck.volume;
+    const deckStarts = musicDecks.map(d => ({ d, v: d.paused ? 0 : d.volume }));
     const ambStarts = Array.from(ambienceLayers.values()).map(e => ({ e, v: e.audio.volume }));
+    const sfxStarts = Array.from(activeSfx).map(a => ({ a, v: a.paused ? 0 : a.volume }));
     const t0 = performance.now();
     function step(now) {
       const p = Math.min(1, (now - t0) / durMs);
-      if (!deck.paused) deck.volume = (1 - p) * startMusic;
+      for (const item of deckStarts) {
+        if (!item.d.paused) item.d.volume = (1 - p) * item.v;
+      }
       for (const item of ambStarts) item.e.audio.volume = (1 - p) * item.v;
+      for (const item of sfxStarts) {
+        if (!item.a.paused) item.a.volume = (1 - p) * item.v;
+      }
       if (p < 1) {
         fadeRaf = requestAnimationFrame(step);
       } else {
-        deck.pause();
+        for (const item of deckStarts) {
+          item.d.pause();
+          item.d.volume = 0;
+        }
         clearAmbience(true);
+        for (const item of sfxStarts) {
+          item.a.pause();
+          activeSfx.delete(item.a);
+        }
         fadeRaf = null;
         updateMusicUI();
       }
@@ -766,7 +778,7 @@
           <div class="t-title">${escapeHtml(t.title)} ${isLoop ? '<span class="badge loop">LOOP</span>' : ""}</div>
           <div class="t-sub">${escapeHtml(t.vendor)} · ${escapeHtml(t.pack)}${t.subpack ? " / " + escapeHtml(t.subpack) : ""}</div>
         </td>
-        <td><span class="badge ${t.setting}">${escapeHtml(t.setting)}</span></td>
+        <td><span class="badge ${escapeHtml(t.setting)}">${escapeHtml(t.setting)}</span></td>
         <td><span class="badge">${escapeHtml(t.layer)}</span></td>
         <td>${escapeHtml(t.situation_label)}</td>
         <td class="actions">
@@ -829,8 +841,8 @@
     updateMusicUI();
   });
   $("musicStop").addEventListener("click", () => {
-    const deck = musicDecks[activeDeckIdx];
-    deck.pause(); deck.currentTime = 0;
+    if (fadeRaf) { cancelAnimationFrame(fadeRaf); fadeRaf = null; }
+    musicDecks.forEach(d => { d.pause(); d.currentTime = 0; d.volume = 0; });
     updateMusicUI();
   });
   $("musicNextSit").addEventListener("click", () => {
@@ -850,8 +862,21 @@
   $("stopAllBtn").addEventListener("click", stopAll);
   $("rescanBtn").addEventListener("click", async () => {
     $("libStat").textContent = "Rescanning…";
-    await fetch("/api/rescan", { method: "POST" });
-    await loadCatalog();
+    try {
+      const res = await fetch("/api/rescan", { method: "POST" });
+      if (!res.ok) {
+        let msg = `Rescan failed (${res.status})`;
+        try {
+          const err = await res.json();
+          if (err && err.error) msg = `Rescan failed: ${err.error}`;
+        } catch {}
+        $("libStat").textContent = msg;
+        return;
+      }
+      await loadCatalog();
+    } catch {
+      $("libStat").textContent = "Rescan failed (network error)";
+    }
   });
   $("saveSceneBtn").addEventListener("click", () => {
     const name = prompt("Scene name (e.g. 'Strahd Castle Dinner'):");

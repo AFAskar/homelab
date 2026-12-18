@@ -41,35 +41,52 @@ mimetypes.add_type("audio/mp4", ".m4a")
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 
+class ScanInProgressError(RuntimeError):
+    """Raised when a non-blocking rescan is requested while another scan is running."""
+
+
 class LibraryState:
     def __init__(self, root: Path) -> None:
         self.root = root
         self._lock = threading.RLock()
+        self._scan_lock = threading.Lock()
         self.tracks: list[dict] = []
-        self.by_id: dict[int, dict] = {}
+        self.by_id: dict[str, dict] = {}
+        self.by_path: dict[str, dict] = {}
         self.scanned_at: float = 0.0
         self.scan_ms: int = 0
         self.rescan()
 
-    def rescan(self) -> dict:
-        t0 = time.monotonic()
-        tracks = scan_library(self.root)
-        elapsed_ms = int((time.monotonic() - t0) * 1000)
-        by_id = {t["id"]: t for t in tracks}
-        with self._lock:
-            self.tracks = tracks
-            self.by_id = by_id
-            self.scanned_at = time.time()
-            self.scan_ms = elapsed_ms
-        return {"count": len(tracks), "scan_ms": elapsed_ms}
+    def rescan(self, *, blocking: bool = True) -> dict:
+        if not self._scan_lock.acquire(blocking=blocking):
+            raise ScanInProgressError("rescan already in progress")
+        try:
+            t0 = time.monotonic()
+            tracks = scan_library(self.root)
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            by_id = {t["id"]: t for t in tracks}
+            by_path = {t["path"]: t for t in tracks}
+            with self._lock:
+                self.tracks = tracks
+                self.by_id = by_id
+                self.by_path = by_path
+                self.scanned_at = time.time()
+                self.scan_ms = elapsed_ms
+            return {"count": len(tracks), "scan_ms": elapsed_ms}
+        finally:
+            self._scan_lock.release()
 
     def snapshot(self) -> tuple[list[dict], float, int]:
         with self._lock:
             return self.tracks, self.scanned_at, self.scan_ms
 
-    def get_track(self, track_id: int) -> dict | None:
+    def get_track(self, track_id: str) -> dict | None:
         with self._lock:
             return self.by_id.get(track_id)
+
+    def get_track_by_path(self, rel_path: str) -> dict | None:
+        with self._lock:
+            return self.by_path.get(rel_path)
 
 
 STATE: LibraryState | None = None
@@ -101,6 +118,7 @@ class SoundboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(raw)
 
@@ -109,6 +127,7 @@ class SoundboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(raw)
 
@@ -128,7 +147,14 @@ class SoundboardHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/api/rescan":
             assert STATE is not None
-            info = STATE.rescan()
+            try:
+                info = STATE.rescan(blocking=False)
+            except ScanInProgressError:
+                self._send_json({"error": "rescan already in progress"}, status=HTTPStatus.CONFLICT)
+                return
+            except OSError as exc:
+                self._send_json({"error": f"library scan failed: {exc}"}, status=HTTPStatus.SERVICE_UNAVAILABLE)
+                return
             self._send_json(info)
             return
         self.send_error(HTTPStatus.NOT_FOUND)
@@ -177,31 +203,42 @@ class SoundboardHandler(BaseHTTPRequestHandler):
         decoded = unquote(raw_subpath)
         file_path: Path | None = None
 
-        # Support /audio/id/<int> or /audio/<rel_path>
+        # Support /audio/id/<stable_id> or /audio/<indexed_rel_path>
+        # Only indexed audio files from the catalog may be served.
         if decoded.startswith("id/"):
-            try:
-                tid = int(decoded[3:])
-            except ValueError:
+            tid = decoded[3:]
+            if not tid or "/" in tid:
                 self.send_error(HTTPStatus.BAD_REQUEST)
                 return
             rec = STATE.get_track(tid)
-            if rec is None:
-                self.send_error(HTTPStatus.NOT_FOUND)
-                return
-            file_path = safe_audio_path(rec["path"])
         else:
-            file_path = safe_audio_path(decoded)
+            rec = STATE.get_track_by_path(decoded)
+
+        if rec is None:
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        file_path = safe_audio_path(rec["path"])
 
         if file_path is None:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
 
-        file_size = file_path.stat().st_size
+        st = file_path.stat()
+        file_size = st.st_size
+        etag = f'"{st.st_mtime_ns:x}-{file_size:x}"'
         ctype, _ = mimetypes.guess_type(str(file_path))
         if not ctype:
             ctype = "application/octet-stream"
 
         range_hdr = self.headers.get("Range")
+        if not range_hdr and self.headers.get("If-None-Match") == etag:
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "private, max-age=3600, must-revalidate")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            return
+
         start = 0
         end = file_size - 1
         status = HTTPStatus.OK
@@ -241,7 +278,9 @@ class SoundboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
-        self.send_header("Cache-Control", "public, max-age=86400")
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "private, max-age=3600, must-revalidate")
+        self.send_header("X-Content-Type-Options", "nosniff")
         if status == HTTPStatus.PARTIAL_CONTENT:
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
         self.end_headers()

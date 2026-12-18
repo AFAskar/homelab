@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -303,12 +304,20 @@ def _detect_variant(vendor: str, parts: tuple[str, ...], stem: str) -> str:
     return "plain"
 
 
+def _track_id(rel_path: str) -> str:
+    """Return a deterministic, URL-safe ID derived from the track's POSIX relative path."""
+    return hashlib.sha256(rel_path.encode("utf-8")).hexdigest()[:16]
+
+
 def scan_library(audio_root: Path) -> list[dict[str, Any]]:
     """Walk audio_root and return classified track records with POSIX rel_path."""
     records: list[dict[str, Any]] = []
     root_str = str(audio_root)
 
-    for dirpath, dirnames, filenames in os.walk(root_str):
+    def _on_walk_error(err: OSError) -> None:
+        raise err
+
+    for dirpath, dirnames, filenames in os.walk(root_str, onerror=_on_walk_error):
         # Skip hidden dirs and soundboard code dir if colocated
         dirnames[:] = [d for d in sorted(dirnames) if not d.startswith(".") and d != "soundboard"]
         for fname in sorted(filenames):
@@ -358,7 +367,7 @@ def scan_library(audio_root: Path) -> list[dict[str, Any]]:
             variant = _detect_variant(vendor, parts, stem)
 
             records.append({
-                "id": len(records),
+                "id": _track_id(rel),
                 "path": rel,
                 "vendor": vendor,
                 "pack": pack,
