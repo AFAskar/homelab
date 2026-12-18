@@ -31,6 +31,7 @@ INDEX_HTML = APP_DIR / "index.html"
 AUDIO_ROOT = Path(os.environ.get("AUDIO_ROOT", str(APP_DIR.parent))).resolve()
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8787"))
+RESCAN_COOLDOWN_SECONDS = float(os.environ.get("RESCAN_COOLDOWN_SECONDS", "5"))
 
 # Register opus explicitly (not always in minimal alpine /etc/mime.types)
 mimetypes.add_type("audio/ogg; codecs=opus", ".opus")
@@ -47,6 +48,14 @@ class ScanInProgressError(RuntimeError):
     """Raised when a non-blocking rescan is requested while another scan is running."""
 
 
+class RescanCooldownError(RuntimeError):
+    """Raised when a rescan is requested before the cooldown window has elapsed."""
+
+    def __init__(self, retry_after: float) -> None:
+        super().__init__(f"rescan cooldown active; retry in {retry_after:.1f}s")
+        self.retry_after = retry_after
+
+
 class LibraryState:
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -56,13 +65,18 @@ class LibraryState:
         self.by_id: dict[str, dict] = {}
         self.by_path: dict[str, dict] = {}
         self.scanned_at: float = 0.0
+        self._last_scan_mono: float | None = None
         self.scan_ms: int = 0
-        self.rescan()
+        self.rescan(enforce_cooldown=False)
 
-    def rescan(self, *, blocking: bool = True) -> dict:
+    def rescan(self, *, blocking: bool = True, enforce_cooldown: bool = True) -> dict:
         if not self._scan_lock.acquire(blocking=blocking):
             raise ScanInProgressError("rescan already in progress")
         try:
+            if enforce_cooldown and RESCAN_COOLDOWN_SECONDS > 0 and self._last_scan_mono is not None:
+                elapsed = time.monotonic() - self._last_scan_mono
+                if elapsed < RESCAN_COOLDOWN_SECONDS:
+                    raise RescanCooldownError(RESCAN_COOLDOWN_SECONDS - elapsed)
             t0 = time.monotonic()
             tracks = scan_library(self.root)
             elapsed_ms = int((time.monotonic() - t0) * 1000)
@@ -73,6 +87,7 @@ class LibraryState:
                 self.by_id = by_id
                 self.by_path = by_path
                 self.scanned_at = time.time()
+                self._last_scan_mono = time.monotonic()
                 self.scan_ms = elapsed_ms
             return {"count": len(tracks), "scan_ms": elapsed_ms}
         finally:
@@ -95,7 +110,9 @@ STATE: LibraryState | None = None
 
 
 def safe_audio_path(rel_path: str) -> Path | None:
-    if not rel_path or "\x00" in rel_path or rel_path.startswith("/") or "\\" in rel_path:
+    if not rel_path or "\x00" in rel_path or rel_path.startswith("/"):
+        return None
+    if os.sep == "\\" and "\\" in rel_path:
         return None
     parts = Path(rel_path).parts
     if not parts:
@@ -119,14 +136,13 @@ def safe_audio_path(rel_path: str) -> Path | None:
             last_st = st
     if last_st is None or not stat.S_ISREG(last_st.st_mode):
         return None
-    candidate = curr.resolve()
     try:
-        candidate.relative_to(AUDIO_ROOT)
+        curr.relative_to(AUDIO_ROOT)
     except ValueError:
         return None
-    if candidate.suffix.lower() not in AUDIO_EXTS:
+    if curr.suffix.lower() not in AUDIO_EXTS:
         return None
-    return candidate
+    return curr
 
 
 class SoundboardHandler(BaseHTTPRequestHandler):
@@ -175,6 +191,9 @@ class SoundboardHandler(BaseHTTPRequestHandler):
                 info = STATE.rescan(blocking=False)
             except ScanInProgressError:
                 self._send_json({"error": "rescan already in progress"}, status=HTTPStatus.CONFLICT)
+                return
+            except RescanCooldownError as exc:
+                self._send_json({"error": str(exc)}, status=HTTPStatus.TOO_MANY_REQUESTS)
                 return
             except OSError as exc:
                 self._send_json({"error": f"library scan failed: {exc}"}, status=HTTPStatus.SERVICE_UNAVAILABLE)
@@ -244,11 +263,11 @@ class SoundboardHandler(BaseHTTPRequestHandler):
 
         try:
             file_path = safe_audio_path(rec["path"])
-            if file_path is None:
-                self.send_error(HTTPStatus.NOT_FOUND)
-                return
-            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-            fd = os.open(file_path, flags)
+            if file_path is not None:
+                flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(file_path, flags)
+            else:
+                fd = -1
         except FileNotFoundError:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
@@ -257,6 +276,10 @@ class SoundboardHandler(BaseHTTPRequestHandler):
                 self.send_error(HTTPStatus.NOT_FOUND)
             else:
                 self.send_error(HTTPStatus.SERVICE_UNAVAILABLE)
+            return
+
+        if file_path is None or fd < 0:
+            self.send_error(HTTPStatus.NOT_FOUND)
             return
 
         try:

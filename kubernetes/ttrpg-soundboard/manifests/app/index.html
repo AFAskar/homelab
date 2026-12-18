@@ -327,9 +327,13 @@
   let currentMusicTrack = null;
   let fadeRaf = null;
   let fadeOtherRaf = null;
+  let playReqId = 0;
+  let catalogReqId = 0;
 
   // Ambience layers: Map<trackId, { track, audio, vol, muted }>
   const ambienceLayers = new Map();
+  // Retiring ambience fades: Set<{ audio, rafId }>
+  const retiringAmbience = new Set();
 
   // Active one-shot SFX Audio elements
   const activeSfx = new Set();
@@ -389,46 +393,59 @@
 
   function playMusic(track) {
     if (!track) return;
+    const reqId = ++playReqId;
     const fadeSec = parseFloat($("fadeSecs").value) || 2.5;
     const oldDeck = musicDecks[activeDeckIdx];
     const nextIdx = 1 - activeDeckIdx;
     const newDeck = musicDecks[nextIdx];
-
-    if (fadeRaf) { cancelAnimationFrame(fadeRaf); fadeRaf = null; }
 
     newDeck.pause();
     newDeck.src = trackUrl(track);
     newDeck.loop = $("musicLoop").checked;
     newDeck.currentTime = 0;
     newDeck.volume = 0;
-    newDeck.play().catch(() => {});
 
-    activeDeckIdx = nextIdx;
-    currentMusicTrack = track;
-    updateMusicUI();
-
-    const startTime = performance.now();
-    const startOldVol = oldDeck.paused ? 0 : oldDeck.volume;
-    const targetVol = () => Math.max(0, Math.min(1, musicVolume * masterVolume));
-    const durMs = fadeSec * 1000;
-
-    function step(now) {
-      const p = Math.min(1, (now - startTime) / durMs);
-      // Equal-power-ish curve
-      newDeck.volume = Math.sin(p * Math.PI * 0.5) * targetVol();
-      if (!oldDeck.paused) {
-        oldDeck.volume = Math.cos(p * Math.PI * 0.5) * startOldVol;
+    newDeck.play().then(() => {
+      if (reqId !== playReqId) {
+        newDeck.pause();
+        return;
       }
-      if (p < 1) {
-        fadeRaf = requestAnimationFrame(step);
-      } else {
-        oldDeck.pause();
-        oldDeck.volume = 0;
-        newDeck.volume = targetVol();
-        fadeRaf = null;
+      if (fadeRaf) { cancelAnimationFrame(fadeRaf); fadeRaf = null; }
+
+      activeDeckIdx = nextIdx;
+      currentMusicTrack = track;
+      $("musicCur").textContent = "0:00";
+      $("musicDur").textContent = "0:00";
+      $("musicSeek").value = 0;
+      updateMusicUI();
+
+      const startTime = performance.now();
+      const startOldVol = oldDeck.paused ? 0 : oldDeck.volume;
+      const targetVol = () => Math.max(0, Math.min(1, musicVolume * masterVolume));
+      const durMs = fadeSec * 1000;
+
+      function step(now) {
+        const p = Math.min(1, (now - startTime) / durMs);
+        // Equal-power-ish curve
+        newDeck.volume = Math.sin(p * Math.PI * 0.5) * targetVol();
+        if (!oldDeck.paused) {
+          oldDeck.volume = Math.cos(p * Math.PI * 0.5) * startOldVol;
+        }
+        if (p < 1) {
+          fadeRaf = requestAnimationFrame(step);
+        } else {
+          oldDeck.pause();
+          oldDeck.volume = 0;
+          newDeck.volume = targetVol();
+          fadeRaf = null;
+        }
       }
-    }
-    fadeRaf = requestAnimationFrame(step);
+      fadeRaf = requestAnimationFrame(step);
+    }).catch(() => {
+      if (reqId !== playReqId) return;
+      newDeck.pause();
+      $("libStat").textContent = `Playback failed: ${track.title}`;
+    });
   }
 
   function updateMusicUI() {
@@ -460,14 +477,19 @@
     const audio = new Audio(trackUrl(track));
     audio.loop = true;
     audio.volume = 0;
-    audio.play().catch(() => {});
     const entry = { track, audio, vol: safeVol, muted: false };
     ambienceLayers.set(track.id, entry);
+    audio.play().catch(() => {
+      if (ambienceLayers.get(track.id) === entry) {
+        ambienceLayers.delete(track.id);
+        renderAmbience();
+      }
+    });
     // Smooth 1.2s fade in
     const t0 = performance.now();
     const fadeIn = now => {
       const p = Math.min(1, (now - t0) / 1200);
-      if (!ambienceLayers.has(track.id)) return;
+      if (ambienceLayers.get(track.id) !== entry) return;
       audio.volume = entry.muted ? 0 : p * entry.vol * masterVolume;
       if (p < 1) requestAnimationFrame(fadeIn);
     };
@@ -486,13 +508,19 @@
     }
     const startVol = entry.audio.volume;
     const t0 = performance.now();
+    const retiring = { audio: entry.audio, rafId: null };
+    retiringAmbience.add(retiring);
     const fadeOut = now => {
       const p = Math.min(1, (now - t0) / 1000);
       entry.audio.volume = (1 - p) * startVol;
-      if (p < 1) requestAnimationFrame(fadeOut);
-      else entry.audio.pause();
+      if (p < 1) {
+        retiring.rafId = requestAnimationFrame(fadeOut);
+      } else {
+        entry.audio.pause();
+        retiringAmbience.delete(retiring);
+      }
     };
-    requestAnimationFrame(fadeOut);
+    retiring.rafId = requestAnimationFrame(fadeOut);
   }
 
   function clearAmbience(immediate = false) {
@@ -551,10 +579,11 @@
   }
 
   function fadeAllOut(durMs = 2500) {
+    playReqId++;
     if (fadeRaf) { cancelAnimationFrame(fadeRaf); fadeRaf = null; }
     if (fadeOtherRaf) { cancelAnimationFrame(fadeOtherRaf); fadeOtherRaf = null; }
     const deckStarts = musicDecks.map(d => ({ d, v: d.paused ? 0 : d.volume }));
-    const ambStarts = Array.from(ambienceLayers.values()).map(e => ({ e, v: e.audio.volume }));
+    const ambStarts = Array.from(ambienceLayers.entries()).map(([id, e]) => ({ id, e, v: e.audio.volume }));
     const sfxStarts = Array.from(activeSfx).map(a => ({ a, v: a.paused ? 0 : a.volume }));
     const t0 = performance.now();
     function stepMusic(now) {
@@ -575,14 +604,26 @@
     }
     function stepOther(now) {
       const p = Math.min(1, (now - t0) / durMs);
-      for (const item of ambStarts) item.e.audio.volume = (1 - p) * item.v;
+      for (const item of ambStarts) {
+        if (ambienceLayers.get(item.id) === item.e) {
+          item.e.audio.volume = (1 - p) * item.v;
+        }
+      }
       for (const item of sfxStarts) {
         if (!item.a.paused) item.a.volume = (1 - p) * item.v;
       }
       if (p < 1) {
         fadeOtherRaf = requestAnimationFrame(stepOther);
       } else {
-        clearAmbience(true);
+        let removedAmb = false;
+        for (const item of ambStarts) {
+          if (ambienceLayers.get(item.id) === item.e) {
+            item.e.audio.pause();
+            ambienceLayers.delete(item.id);
+            removedAmb = true;
+          }
+        }
+        if (removedAmb) renderAmbience();
         for (const item of sfxStarts) {
           item.a.pause();
           activeSfx.delete(item.a);
@@ -597,10 +638,16 @@
   }
 
   function stopAll() {
+    playReqId++;
     if (fadeRaf) { cancelAnimationFrame(fadeRaf); fadeRaf = null; }
     if (fadeOtherRaf) { cancelAnimationFrame(fadeOtherRaf); fadeOtherRaf = null; }
     musicDecks.forEach(d => { d.pause(); d.currentTime = 0; });
     clearAmbience(true);
+    for (const r of retiringAmbience) {
+      if (r.rafId) cancelAnimationFrame(r.rafId);
+      r.audio.pause();
+    }
+    retiringAmbience.clear();
     for (const a of activeSfx) { a.pause(); }
     activeSfx.clear();
     updateMusicUI();
@@ -675,7 +722,7 @@
   function initPins() {
     try {
       const saved = JSON.parse(localStorage.getItem(LS_PADS) || "null");
-      if (Array.isArray(saved) && saved.length) {
+      if (Array.isArray(saved)) {
         pinnedPaths = saved;
         return;
       }
@@ -825,9 +872,11 @@
   }
 
   async function loadCatalog() {
+    const reqId = ++catalogReqId;
     $("libStat").textContent = "Loading catalog…";
     const res = await fetch("/api/catalog");
     const data = await res.json();
+    if (reqId !== catalogReqId) return;
     allTracks = data.tracks || [];
     tracksById = new Map(allTracks.map(t => [t.id, t]));
     const coreCnt = allTracks.filter(t => t.tier === "core").length;
@@ -872,6 +921,7 @@
     updateMusicUI();
   });
   $("musicStop").addEventListener("click", () => {
+    playReqId++;
     if (fadeRaf) { cancelAnimationFrame(fadeRaf); fadeRaf = null; }
     musicDecks.forEach(d => { d.pause(); d.currentTime = 0; d.volume = 0; });
     updateMusicUI();
@@ -953,7 +1003,11 @@
       return;
     }
     if (e.key === "/") { e.preventDefault(); $("searchInput").focus(); }
-    else if (e.key === " ") { e.preventDefault(); $("musicPlayPause").click(); }
+    else if (e.key === " ") {
+      if (e.target.closest("button, a, [role='button']")) return;
+      e.preventDefault();
+      $("musicPlayPause").click();
+    }
     else if (e.key === "Escape") { e.preventDefault(); fadeAllOut(2500); }
     else if (e.key.toLowerCase() === "n") { e.preventDefault(); $("musicNextSit").click(); }
     else if (e.key >= "1" && e.key <= "9") {
