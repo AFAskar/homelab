@@ -399,6 +399,16 @@
     const nextIdx = 1 - activeDeckIdx;
     const newDeck = musicDecks[nextIdx];
 
+    // Cancel any active crossfade before reusing newDeck so the old RAF cannot
+    // mutate or pause newDeck while it starts loading.
+    if (fadeRaf) {
+      cancelAnimationFrame(fadeRaf);
+      fadeRaf = null;
+      if (!oldDeck.paused) {
+        oldDeck.volume = Math.max(0, Math.min(1, musicVolume * masterVolume));
+      }
+    }
+
     newDeck.pause();
     newDeck.src = trackUrl(track);
     newDeck.loop = $("musicLoop").checked;
@@ -420,16 +430,16 @@
       updateMusicUI();
 
       const startTime = performance.now();
-      const startOldVol = oldDeck.paused ? 0 : oldDeck.volume;
+      const startOldGain = (!oldDeck.paused && masterVolume > 0) ? Math.min(1, oldDeck.volume / masterVolume) : 0;
       const targetVol = () => Math.max(0, Math.min(1, musicVolume * masterVolume));
       const durMs = fadeSec * 1000;
 
       function step(now) {
         const p = Math.min(1, (now - startTime) / durMs);
-        // Equal-power-ish curve
+        // Equal-power-ish curve, always scaled by live masterVolume
         newDeck.volume = Math.sin(p * Math.PI * 0.5) * targetVol();
         if (!oldDeck.paused) {
-          oldDeck.volume = Math.cos(p * Math.PI * 0.5) * startOldVol;
+          oldDeck.volume = Math.max(0, Math.min(1, Math.cos(p * Math.PI * 0.5) * startOldGain * masterVolume));
         }
         if (p < 1) {
           fadeRaf = requestAnimationFrame(step);
@@ -506,13 +516,13 @@
       entry.audio.pause();
       return;
     }
-    const startVol = entry.audio.volume;
+    const startGain = masterVolume > 0 ? Math.min(1, entry.audio.volume / masterVolume) : 0;
     const t0 = performance.now();
     const retiring = { audio: entry.audio, rafId: null };
     retiringAmbience.add(retiring);
     const fadeOut = now => {
       const p = Math.min(1, (now - t0) / 1000);
-      entry.audio.volume = (1 - p) * startVol;
+      entry.audio.volume = Math.max(0, Math.min(1, (1 - p) * startGain * masterVolume));
       if (p < 1) {
         retiring.rafId = requestAnimationFrame(fadeOut);
       } else {
@@ -582,14 +592,15 @@
     playReqId++;
     if (fadeRaf) { cancelAnimationFrame(fadeRaf); fadeRaf = null; }
     if (fadeOtherRaf) { cancelAnimationFrame(fadeOtherRaf); fadeOtherRaf = null; }
-    const deckStarts = musicDecks.map(d => ({ d, v: d.paused ? 0 : d.volume }));
-    const ambStarts = Array.from(ambienceLayers.entries()).map(([id, e]) => ({ id, e, v: e.audio.volume }));
-    const sfxStarts = Array.from(activeSfx).map(a => ({ a, v: a.paused ? 0 : a.volume }));
+    const normGain = v => (masterVolume > 0 ? Math.min(1, v / masterVolume) : 0);
+    const deckStarts = musicDecks.map(d => ({ d, g: d.paused ? 0 : normGain(d.volume) }));
+    const ambStarts = Array.from(ambienceLayers.entries()).map(([id, e]) => ({ id, e, g: normGain(e.audio.volume) }));
+    const sfxStarts = Array.from(activeSfx).map(a => ({ a, g: a.paused ? 0 : normGain(a.volume) }));
     const t0 = performance.now();
     function stepMusic(now) {
       const p = Math.min(1, (now - t0) / durMs);
       for (const item of deckStarts) {
-        if (!item.d.paused) item.d.volume = (1 - p) * item.v;
+        if (!item.d.paused) item.d.volume = Math.max(0, Math.min(1, (1 - p) * item.g * masterVolume));
       }
       if (p < 1) {
         fadeRaf = requestAnimationFrame(stepMusic);
@@ -606,11 +617,11 @@
       const p = Math.min(1, (now - t0) / durMs);
       for (const item of ambStarts) {
         if (ambienceLayers.get(item.id) === item.e) {
-          item.e.audio.volume = (1 - p) * item.v;
+          item.e.audio.volume = Math.max(0, Math.min(1, (1 - p) * item.g * masterVolume));
         }
       }
       for (const item of sfxStarts) {
-        if (!item.a.paused) item.a.volume = (1 - p) * item.v;
+        if (!item.a.paused) item.a.volume = Math.max(0, Math.min(1, (1 - p) * item.g * masterVolume));
       }
       if (p < 1) {
         fadeOtherRaf = requestAnimationFrame(stepOther);

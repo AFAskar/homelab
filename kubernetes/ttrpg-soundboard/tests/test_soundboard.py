@@ -5,7 +5,6 @@ from __future__ import annotations
 import errno
 import http.client
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -276,41 +275,21 @@ class SoundboardBackendTests(unittest.TestCase):
         self.assertEqual(status, 429)
         self.assertIn("cooldown", json.loads(body)["error"])
 
-    def test_index_html_escapes_metadata_and_fades_all_decks_and_sfx(self) -> None:
-        html = (APP_DIR / "index.html").read_text(encoding="utf-8")
+    def test_post_with_body_keeps_http11_keepalive_framed(self) -> None:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("POST", "/api/rescan", body=b"{}", headers={"Content-Type": "application/json"})
+            resp1 = conn.getresponse()
+            resp1.read()
+            self.assertEqual(resp1.status, 200)
 
-        # updateMusicUI must escape vendor, pack, setting, and situation_label
-        m_ui = re.search(r"function updateMusicUI\(\)\s*\{.*?\n  \}", html, re.S)
-        self.assertIsNotNone(m_ui)
-        ui_body = m_ui.group(0)
-        for field in (
-            "currentMusicTrack.setting",
-            "currentMusicTrack.situation_label",
-            "currentMusicTrack.vendor",
-            "currentMusicTrack.pack",
-        ):
-            self.assertIn(f"escapeHtml({field})", ui_body)
-
-        # fadeAllOut must iterate over both musicDecks and activeSfx
-        m_fade = re.search(r"function fadeAllOut\(.*?\)\s*\{.*?\n  \}", html, re.S)
-        self.assertIsNotNone(m_fade)
-        fade_body = m_fade.group(0)
-        self.assertIn("musicDecks.map", fade_body)
-        self.assertIn("activeSfx", fade_body)
-        self.assertNotIn("const deck = musicDecks[activeDeckIdx]", fade_body)
-
-        # musicPlayPause must cancel active fadeRaf and restore volume on resume
-        m_pp = re.search(r'\$\("musicPlayPause"\)\.addEventListener\("click",\s*\(\)\s*=>\s*\{.*?\n  \}\);', html, re.S)
-        self.assertIsNotNone(m_pp)
-        pp_body = m_pp.group(0)
-        self.assertIn("cancelAnimationFrame(fadeRaf)", pp_body)
-        self.assertIn("deck.volume = Math.max(0, Math.min(1, musicVolume * masterVolume))", pp_body)
-
-        # addAmbience must coerce and clamp vol to prevent unescaped localStorage injection
-        m_amb = re.search(r"function addAmbience\(.*?\)\s*\{.*?\n  \}", html, re.S)
-        self.assertIsNotNone(m_amb)
-        amb_body = m_amb.group(0)
-        self.assertIn("Math.max(0, Math.min(1, Number(vol) || 0))", amb_body)
+            conn.request("GET", "/healthz")
+            resp2 = conn.getresponse()
+            body2 = resp2.read()
+            self.assertEqual(resp2.status, 200)
+            self.assertEqual(body2, b"ok")
+        finally:
+            conn.close()
 
     def test_frontend_playback_sequences_behavior(self) -> None:
         node = shutil.which("node")
@@ -421,7 +400,7 @@ function getEl(id) {
 }
 
 const tracks = [
-  { id: "m1", path: "Music/Tavern.mp3", title: "Tavern", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "music", situation: "fantasy_tavern_town", situation_label: "Tavern", variant: "loop", tier: "core" },
+  { id: "m1", path: "Music/Tavern.mp3", title: "Tavern", vendor: "V<img onerror=1>", pack: "P\"&'", subpack: "", setting: "fantasy", layer: "music", situation: "fantasy_tavern_town", situation_label: "Tavern <x>", variant: "loop", tier: "core" },
   { id: "m2", path: "Music/Battle.mp3", title: "Battle", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "music", situation: "fantasy_combat", situation_label: "Combat", variant: "loop", tier: "core" },
   { id: "a1", path: "Amb/TavernRain.mp3", title: "Tavern Rain", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "ambience", situation: "amb_tavern", situation_label: "Amb", variant: "loop", tier: "core" },
   { id: "a2", path: "Amb/FireBattle.mp3", title: "Fire Storm", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "ambience", situation: "amb_fire", situation_label: "Amb", variant: "loop", tier: "core" },
@@ -495,12 +474,26 @@ async function run() {
   await new Promise(r => setImmediate(r));
   advanceRaf(2500);
   assert(!decks[0].paused || !decks[1].paused, "A music deck should be playing");
+  assert(!getEl("musicMeta").innerHTML.includes("<img"), "musicMeta must escape HTML metadata");
+  assert(getEl("musicMeta").innerHTML.includes("&lt;img onerror=1&gt;"), "musicMeta must render escaped vendor");
 
   // 1) Fade All during crossfade must pause BOTH music decks
   sceneButtons[4].click(); // Combat crossfade starts
   await new Promise(r => setImmediate(r));
   advanceRaf(500); // mid-crossfade: both decks active
   assert(!decks[0].paused && !decks[1].paused, "Both decks should be active mid-crossfade");
+
+  // Setting Master volume to 0 mid-crossfade must mute both outgoing and incoming decks
+  const masterEl = getEl("masterVol");
+  masterEl.value = "0";
+  for (const fn of (masterEl._listeners.get("input") || [])) fn({ target: masterEl });
+  advanceRaf(100);
+  assert.strictEqual(decks[0].volume, 0, "Deck 0 must be silent when master volume is 0 mid-crossfade");
+  assert.strictEqual(decks[1].volume, 0, "Deck 1 must be silent when master volume is 0 mid-crossfade");
+  masterEl.value = "0.85";
+  for (const fn of (masterEl._listeners.get("input") || [])) fn({ target: masterEl });
+  advanceRaf(100);
+
   getEl("fadeAllBtn").click();
   advanceRaf(1250);
   advanceRaf(1500);
