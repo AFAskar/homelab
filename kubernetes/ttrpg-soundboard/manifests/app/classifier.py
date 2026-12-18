@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -309,6 +310,19 @@ def _track_id(rel_path: str) -> str:
     return hashlib.sha256(rel_path.encode("utf-8")).hexdigest()[:16]
 
 
+def _is_symlink_strict(path: str) -> bool | None:
+    """Return True if path is a symlink, False if not, or None if it vanished.
+
+    Non-ENOENT OSErrors (such as SMB EIO/ESTALE) propagate so the scan fails
+    instead of silently admitting an unverified entry.
+    """
+    try:
+        st = os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return stat.S_ISLNK(st.st_mode)
+
+
 def scan_library(audio_root: Path) -> list[dict[str, Any]]:
     """Walk audio_root and return classified track records with POSIX rel_path."""
     records: list[dict[str, Any]] = []
@@ -318,14 +332,15 @@ def scan_library(audio_root: Path) -> list[dict[str, Any]]:
         raise err
 
     for dirpath, dirnames, filenames in os.walk(root_str, onerror=_on_walk_error):
-        # Skip hidden dirs, symlinked dirs, and soundboard code dir if colocated
-        dirnames[:] = [
-            d
-            for d in sorted(dirnames)
-            if not d.startswith(".")
-            and d != "soundboard"
-            and not os.path.islink(os.path.join(dirpath, d))
-        ]
+        # Skip hidden dirs, symlinked dirs, vanished dirs, and soundboard code dir if colocated
+        kept_dirs: list[str] = []
+        for d in sorted(dirnames):
+            if d.startswith(".") or d == "soundboard":
+                continue
+            is_link = _is_symlink_strict(os.path.join(dirpath, d))
+            if is_link is False:
+                kept_dirs.append(d)
+        dirnames[:] = kept_dirs
         for fname in sorted(filenames):
             if fname.startswith("."):
                 continue
@@ -333,9 +348,12 @@ def scan_library(audio_root: Path) -> list[dict[str, Any]]:
             if ext not in AUDIO_EXTS:
                 continue
             full = os.path.join(dirpath, fname)
-            if os.path.islink(full):
+            is_link = _is_symlink_strict(full)
+            if is_link is not False:
                 continue
-            rel = os.path.relpath(full, root_str).replace("\\", "/")
+            rel = os.path.relpath(full, root_str)
+            if os.sep != "/":
+                rel = rel.replace(os.sep, "/")
             parts = tuple(rel.split("/"))
             vendor = parts[1] if len(parts) > 1 else "Unknown"
             pack = parts[2] if len(parts) > 2 else "Unknown"
@@ -411,18 +429,22 @@ def scan_library(audio_root: Path) -> list[dict[str, Any]]:
             else:
                 r["tier"] = "core"
 
-    numbered_seen = set()
-    for r in sorted(records, key=lambda x: x["title"]):
+    numbered_groups: dict[tuple[str, str, str, str], list[tuple[int, str, dict[str, Any]]]] = {}
+    for r in records:
         if r["tier"] != "core":
             continue
         m = re.match(r"^(.+?)(?:[\s_-]+0*(\d+)|\s*\((\d+)\))$", r["title"])
         if m:
             base = (r["vendor"], r["pack"], r["subpack"], m.group(1).strip().lower())
             num = int(m.group(2) or m.group(3))
-            if base in numbered_seen and num >= 2:
-                r["tier"] = "alt"
-                r["variant"] = "numbered_alt"
-            else:
-                numbered_seen.add(base)
+            numbered_groups.setdefault(base, []).append((num, r["title"], r))
+
+    for group in numbered_groups.values():
+        if len(group) <= 1:
+            continue
+        group.sort(key=lambda item: (item[0], item[1]))
+        for _, _, rec in group[1:]:
+            rec["tier"] = "alt"
+            rec["variant"] = "numbered_alt"
 
     return records

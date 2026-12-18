@@ -6,6 +6,8 @@ import errno
 import http.client
 import json
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -33,6 +35,8 @@ class SoundboardBackendTests(unittest.TestCase):
 
         self._orig_root = server.AUDIO_ROOT
         self._orig_state = server.STATE
+        self._orig_cooldown = server.RESCAN_COOLDOWN_SECONDS
+        server.RESCAN_COOLDOWN_SECONDS = 0.0
         server.AUDIO_ROOT = self.root.resolve()
         server.STATE = server.LibraryState(server.AUDIO_ROOT)
 
@@ -47,6 +51,7 @@ class SoundboardBackendTests(unittest.TestCase):
         self._thread.join(timeout=5)
         server.AUDIO_ROOT = self._orig_root
         server.STATE = self._orig_state
+        server.RESCAN_COOLDOWN_SECONDS = self._orig_cooldown
         self._tmp.cleanup()
 
     def _request(
@@ -217,6 +222,45 @@ class SoundboardBackendTests(unittest.TestCase):
             status, _, _ = self._request("GET", "/audio/Combat/B_Battle.mp3")
             self.assertEqual(status, 503)
 
+    def test_scan_propagates_lstat_io_error_and_sorts_numbered_takes(self) -> None:
+        # lstat EIO during scan must propagate (and yield 503 on rescan) instead of being swallowed
+        with mock.patch.object(
+            classifier.os, "lstat", side_effect=OSError(errno.EIO, "Simulated SMB lstat error")
+        ):
+            with self.assertRaises(OSError):
+                classifier.scan_library(self.root)
+            status, _, _ = self._request("POST", "/api/rescan")
+            self.assertEqual(status, 503)
+
+        # Numbered takes pick lowest numeric take as core (2 before 10)
+        pack_dir = self.root / "Music" / "Vendor" / "Pack"
+        pack_dir.mkdir(parents=True)
+        (pack_dir / "Signal 2.mp3").write_bytes(b"ID3" + b"\x03" * 16)
+        (pack_dir / "Signal 10.mp3").write_bytes(b"ID3" + b"\x04" * 16)
+        records = {r["title"]: r for r in classifier.scan_library(self.root)}
+        self.assertEqual(records["Signal 2"]["tier"], "core")
+        self.assertEqual(records["Signal 10"]["tier"], "alt")
+        self.assertEqual(records["Signal 10"]["variant"], "numbered_alt")
+
+        # Literal backslash in POSIX filename is preserved and served
+        bs_file = self.root / "Combat" / "Rain\\Night.mp3"
+        bs_file.write_bytes(b"ID3" + b"\x05" * 16)
+        status, _, _ = self._request("POST", "/api/rescan")
+        self.assertEqual(status, 200)
+        status, _, body = self._request("GET", "/api/catalog")
+        tracks = {t["path"]: t for t in json.loads(body)["tracks"]}
+        self.assertIn("Combat/Rain\\Night.mp3", tracks)
+        bs_id = tracks["Combat/Rain\\Night.mp3"]["id"]
+        status, _, raw = self._request("GET", f"/audio/id/{bs_id}")
+        self.assertEqual(status, 200)
+        self.assertTrue(raw.startswith(b"ID3\x05"))
+
+    def test_rescan_cooldown_returns_429(self) -> None:
+        server.RESCAN_COOLDOWN_SECONDS = 60.0
+        status, _, body = self._request("POST", "/api/rescan")
+        self.assertEqual(status, 429)
+        self.assertIn("cooldown", json.loads(body)["error"])
+
     def test_index_html_escapes_metadata_and_fades_all_decks_and_sfx(self) -> None:
         html = (APP_DIR / "index.html").read_text(encoding="utf-8")
 
@@ -252,6 +296,263 @@ class SoundboardBackendTests(unittest.TestCase):
         self.assertIsNotNone(m_amb)
         amb_body = m_amb.group(0)
         self.assertIn("Math.max(0, Math.min(1, Number(vol) || 0))", amb_body)
+
+    def test_frontend_playback_sequences_behavior(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+
+        js_harness = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const html = fs.readFileSync(process.argv[1], "utf8");
+const m = html.match(/<script>([\s\S]*?)<\/script>/);
+assert(m, "Missing <script> block in index.html");
+
+let nowMs = 1000;
+let nextRafId = 1;
+const rafQueue = new Map();
+
+class FakeAudio {
+  constructor(src = "") {
+    this.src = src;
+    this.volume = 1;
+    this.loop = false;
+    this.paused = true;
+    this.currentTime = 0;
+    this.duration = 120;
+    this._listeners = new Map();
+    FakeAudio.instances.push(this);
+  }
+  play() {
+    this.paused = false;
+    return Promise.resolve();
+  }
+  pause() {
+    this.paused = true;
+  }
+  addEventListener(ev, fn) {
+    if (!this._listeners.has(ev)) this._listeners.set(ev, []);
+    this._listeners.get(ev).push(fn);
+  }
+}
+FakeAudio.instances = [];
+
+class FakeElement {
+  constructor(tag = "div", id = "") {
+    this.tagName = tag.toUpperCase();
+    this.id = id;
+    this.value = "";
+    this.checked = true;
+    this.textContent = "";
+    this.innerHTML = "";
+    this.className = "";
+    this.dataset = {};
+    this.style = {};
+    this.children = [];
+    this._listeners = new Map();
+    this.classList = {
+      add: () => {},
+      remove: () => {},
+      contains: () => false,
+    };
+  }
+  addEventListener(ev, fn) {
+    if (!this._listeners.has(ev)) this._listeners.set(ev, []);
+    this._listeners.get(ev).push(fn);
+  }
+  click() {
+    for (const fn of (this._listeners.get("click") || [])) {
+      fn({ target: this, preventDefault() {}, stopPropagation() {} });
+    }
+  }
+  appendChild(child) {
+    if (child && child._isFragment) {
+      this.children.push(...child.children);
+    } else {
+      this.children.push(child);
+    }
+    return child;
+  }
+  querySelector(sel) {
+    if (sel.startsWith(".")) {
+      const cls = sel.slice(1);
+      if (!this._subBtns) this._subBtns = new Map();
+      if (!this._subBtns.has(cls)) this._subBtns.set(cls, new FakeElement("button"));
+      return this._subBtns.get(cls);
+    }
+    if (sel === 'input[type="range"]') {
+      if (!this._rangeEl) this._rangeEl = new FakeElement("input");
+      return this._rangeEl;
+    }
+    return null;
+  }
+  querySelectorAll() { return []; }
+  focus() {}
+  blur() {}
+}
+
+const elements = new Map();
+function getEl(id) {
+  if (!elements.has(id)) {
+    const el = new FakeElement("div", id);
+    if (id === "fadeSecs") el.value = "2";
+    if (id === "musicLoop" || id === "coreOnly") el.checked = true;
+    elements.set(id, el);
+  }
+  return elements.get(id);
+}
+
+const tracks = [
+  { id: "m1", path: "Music/Tavern.mp3", title: "Tavern", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "music", situation: "fantasy_tavern_town", situation_label: "Tavern", variant: "loop", tier: "core" },
+  { id: "m2", path: "Music/Battle.mp3", title: "Battle", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "music", situation: "fantasy_combat", situation_label: "Combat", variant: "loop", tier: "core" },
+  { id: "a1", path: "Amb/TavernRain.mp3", title: "Tavern Rain", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "ambience", situation: "amb_tavern", situation_label: "Amb", variant: "loop", tier: "core" },
+  { id: "a2", path: "Amb/FireBattle.mp3", title: "Fire Storm", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "ambience", situation: "amb_fire", situation_label: "Amb", variant: "loop", tier: "core" },
+  { id: "s1", path: "Sfx/Sword.mp3", title: "Sword Slash", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "sfx", situation: "sfx_combat", situation_label: "SFX", variant: "plain", tier: "core" },
+];
+
+const store = new Map();
+const sandbox = {
+  Audio: FakeAudio,
+  console,
+  Math,
+  Number,
+  String,
+  Array,
+  Map,
+  Set,
+  JSON,
+  encodeURIComponent,
+  parseFloat,
+  parseInt,
+  performance: { now: () => nowMs },
+  requestAnimationFrame(fn) {
+    const id = nextRafId++;
+    rafQueue.set(id, fn);
+    return id;
+  },
+  cancelAnimationFrame(id) {
+    rafQueue.delete(id);
+  },
+  setInterval: () => 1,
+  clearInterval: () => {},
+  setTimeout: () => 1,
+  clearTimeout: () => {},
+  prompt: () => null,
+  localStorage: {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+  },
+  fetch: async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ total: tracks.length, returned: tracks.length, scanned_at: 1, scan_ms: 5, tracks }),
+  }),
+  document: {
+    getElementById: getEl,
+    createElement: tag => new FakeElement(tag),
+    createDocumentFragment: () => ({ _isFragment: true, children: [], appendChild(c) { this.children.push(c); } }),
+    addEventListener: () => {},
+  },
+};
+
+function advanceRaf(deltaMs) {
+  nowMs += deltaMs;
+  const pending = Array.from(rafQueue.entries());
+  rafQueue.clear();
+  for (const [, fn] of pending) fn(nowMs);
+}
+
+async function run() {
+  vm.runInNewContext(m[1], sandbox);
+  // Wait for loadCatalog() microtasks
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  const decks = FakeAudio.instances.slice(0, 2);
+  assert.strictEqual(decks.length, 2, "Expected 2 music decks");
+
+  // Click first starter scene (Tavern -> m1 + a1), then mid-crossfade click Combat (m2 + a2)
+  const sceneButtons = getEl("scenesGrid").children;
+  sceneButtons[0].click(); // Tavern
+  await new Promise(r => setImmediate(r));
+  advanceRaf(2500);
+  assert(!decks[0].paused || !decks[1].paused, "A music deck should be playing");
+
+  // 1) Fade All during crossfade must pause BOTH music decks
+  sceneButtons[4].click(); // Combat crossfade starts
+  await new Promise(r => setImmediate(r));
+  advanceRaf(500); // mid-crossfade: both decks active
+  assert(!decks[0].paused && !decks[1].paused, "Both decks should be active mid-crossfade");
+  getEl("fadeAllBtn").click();
+  advanceRaf(1250);
+  advanceRaf(1500);
+  assert(decks[0].paused && decks[1].paused, "Fade All during crossfade must pause both decks");
+
+  // 2) Play after Fade All / Stop Music must restore audible volume (> 0)
+  getEl("musicPlayPause").click();
+  const activeAfterFade = decks.find(d => !d.paused);
+  assert(activeAfterFade && activeAfterFade.volume > 0.5, "Play after Fade All must restore music volume");
+
+  getEl("musicStop").click();
+  assert(decks[0].paused && decks[1].paused, "Stop Music must pause both decks");
+  getEl("musicPlayPause").click();
+  const activeAfterStop = decks.find(d => !d.paused);
+  assert(activeAfterStop && activeAfterStop.volume > 0.5, "Play after Stop Music must restore music volume");
+
+  // 3) Stop Music during Fade All must NOT leave SFX stuck at partial volume
+  const padButtons = getEl("padGrid").children;
+  assert(padButtons.length >= 1, "Expected seeded SFX pad");
+  const beforeSfxCount = FakeAudio.instances.length;
+  padButtons[0].click();
+  const sfxAudio = FakeAudio.instances[beforeSfxCount];
+  assert(sfxAudio && !sfxAudio.paused, "SFX audio should be playing");
+
+  getEl("fadeAllBtn").click();
+  advanceRaf(1000); // 40% through fadeAllOut
+  getEl("musicStop").click(); // must only stop music, not cancel SFX fade
+  advanceRaf(2000); // finish remaining fadeAllOut
+  assert(sfxAudio.paused, "SFX must finish fading and pause even if Stop Music was clicked during Fade All");
+
+  // 4) Starting a new scene during Fade All must NOT wipe the new scene's ambience when Fade All finishes
+  sceneButtons[0].click(); // Tavern -> starts a1 ambience
+  await new Promise(r => setImmediate(r));
+  advanceRaf(1500);
+  const oldAmbAudio = FakeAudio.instances[FakeAudio.instances.length - 1];
+  assert.strictEqual(getEl("ambCount").textContent, 1, "Old ambience should be active");
+
+  getEl("fadeAllBtn").click(); // captures oldAmbAudio
+  advanceRaf(500);
+  sceneButtons[2].click(); // Combat during Fade All -> replaces ambience with a2
+  await new Promise(r => setImmediate(r));
+  const newAmbAudio = FakeAudio.instances[FakeAudio.instances.length - 1];
+  assert.notStrictEqual(newAmbAudio, oldAmbAudio, "New scene should create a new ambience audio");
+
+  advanceRaf(2500); // Fade All completion callback runs
+  assert(oldAmbAudio.paused, "Old ambience captured by Fade All should be paused");
+  assert(!newAmbAudio.paused, "New scene ambience must remain playing after prior Fade All completes");
+  assert.strictEqual(getEl("ambCount").textContent, 1, "New scene ambience must remain in ambienceLayers");
+}
+
+run().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
+"""
+        proc = subprocess.run(
+            [node, "-e", js_harness, str(APP_DIR / "index.html")],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Frontend behavioral test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+        )
 
 
 if __name__ == "__main__":
