@@ -16,3 +16,4 @@ configMapGenerator:
       - app/classifier.py
       - app/server.py
       - app/index.html
+      - app/audio_tags.json.gz

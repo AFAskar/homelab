@@ -246,12 +246,13 @@ class SoundboardBackendTests(unittest.TestCase):
             status, _, _ = self._request("POST", "/api/rescan")
             self.assertEqual(status, 503)
 
-        # Numbered takes pick lowest numeric take as core (2 before 10)
+        # Numbered takes pick lowest numeric take as core (2 before 10) when no audio_tags index is active
         pack_dir = self.root / "Music" / "Vendor" / "Pack"
         pack_dir.mkdir(parents=True)
         (pack_dir / "Signal 2.mp3").write_bytes(b"ID3" + b"\x03" * 16)
         (pack_dir / "Signal 10.mp3").write_bytes(b"ID3" + b"\x04" * 16)
-        records = {r["title"]: r for r in classifier.scan_library(self.root)}
+        with mock.patch.object(classifier, "_load_audio_tags", return_value={}):
+            records = {r["title"]: r for r in classifier.scan_library(self.root)}
         self.assertEqual(records["Signal 2"]["tier"], "core")
         self.assertEqual(records["Signal 10"]["tier"], "alt")
         self.assertEqual(records["Signal 10"]["variant"], "numbered_alt")
@@ -274,6 +275,50 @@ class SoundboardBackendTests(unittest.TestCase):
         status, _, body = self._request("POST", "/api/rescan")
         self.assertEqual(status, 429)
         self.assertIn("cooldown", json.loads(body)["error"])
+
+    def test_audio_tags_index_loads_and_classifies_verified_tracks(self) -> None:
+        orig_cache = classifier._AUDIO_TAGS_CACHE
+        try:
+            classifier._AUDIO_TAGS_CACHE = None
+            tags = classifier._load_audio_tags()
+            self.assertGreater(len(tags), 5000)
+            for rel_path, entry in tags.items():
+                self.assertIsInstance(rel_path, str)
+                self.assertEqual(len(entry), 5, f"Unexpected tag tuple for {rel_path}")
+                self.assertIn(entry[0], ("m", "a", "s"))
+
+            # Pick one real non-off-genre entry and one real off-genre entry from the shipped index
+            core_rel, core_entry = next(
+                (k, v) for k, v in tags.items() if not v[1].startswith("off_")
+            )
+            off_rel, off_entry = next(
+                (k, v) for k, v in tags.items() if v[1].startswith("off_")
+            )
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                root = Path(tmpdir)
+                for rel in (core_rel, off_rel, "Unindexed/ExtraTrack.mp3"):
+                    p = root / Path(rel)
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_bytes(b"ID3" + b"\x00" * 16)
+
+                records = {r["path"]: r for r in classifier.scan_library(root)}
+                self.assertTrue(records[core_rel]["audio_verified"])
+                self.assertEqual(records[core_rel]["tier"], "core")
+                self.assertEqual(records[core_rel]["situation"], core_entry[1])
+                self.assertEqual(records[core_rel]["score"], core_entry[2])
+                self.assertEqual(records[core_rel]["intensity"], core_entry[3])
+                self.assertEqual(records[core_rel]["duration_sec"], core_entry[4])
+
+                self.assertTrue(records[off_rel]["audio_verified"])
+                self.assertEqual(records[off_rel]["setting"], "off_genre")
+                self.assertEqual(records[off_rel]["tier"], "off_genre")
+                self.assertEqual(records[off_rel]["situation"], off_entry[1])
+
+                self.assertFalse(records["Unindexed/ExtraTrack.mp3"]["audio_verified"])
+                self.assertEqual(records["Unindexed/ExtraTrack.mp3"]["tier"], "alt")
+        finally:
+            classifier._AUDIO_TAGS_CACHE = orig_cache
 
     def test_post_with_body_keeps_http11_keepalive_framed(self) -> None:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
@@ -341,7 +386,7 @@ class FakeElement {
     this.value = "";
     this.checked = true;
     this.textContent = "";
-    this.innerHTML = "";
+    this._innerHTML = "";
     this.className = "";
     this.dataset = {};
     this.style = {};
@@ -352,6 +397,13 @@ class FakeElement {
       remove: () => {},
       contains: () => false,
     };
+  }
+  get innerHTML() {
+    return this._innerHTML;
+  }
+  set innerHTML(val) {
+    this._innerHTML = String(val);
+    this.children = [];
   }
   addEventListener(ev, fn) {
     if (!this._listeners.has(ev)) this._listeners.set(ev, []);
@@ -400,11 +452,13 @@ function getEl(id) {
 }
 
 const tracks = [
-  { id: "m1", path: "Music/Tavern.mp3", title: "Tavern", vendor: "V<img onerror=1>", pack: "P\"&'", subpack: "", setting: "fantasy", layer: "music", situation: "fantasy_tavern_town", situation_label: "Tavern <x>", variant: "loop", tier: "core" },
-  { id: "m2", path: "Music/Battle.mp3", title: "Battle", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "music", situation: "fantasy_combat", situation_label: "Combat", variant: "loop", tier: "core" },
-  { id: "a1", path: "Amb/TavernRain.mp3", title: "Tavern Rain", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "ambience", situation: "amb_tavern", situation_label: "Amb", variant: "loop", tier: "core" },
-  { id: "a2", path: "Amb/FireBattle.mp3", title: "Fire Storm", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "ambience", situation: "amb_fire", situation_label: "Amb", variant: "loop", tier: "core" },
-  { id: "s1", path: "Sfx/Sword.mp3", title: "Sword Slash", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "sfx", situation: "sfx_combat", situation_label: "SFX", variant: "plain", tier: "core" },
+  { id: "m0", path: "Music/Overland.mp3", title: "Overland", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "music", situation: "mood_overland_travel", situation_label: "Overland & Village", variant: "loop", tier: "core", score: 0.9, intensity: 0.3 },
+  { id: "m1", path: "Music/Tavern.mp3", title: "Tavern", vendor: "V<img onerror=1>", pack: "P\"&'", subpack: "", setting: "fantasy", layer: "music", situation: "mood_tavern", situation_label: "Tavern <x>", variant: "loop", tier: "core", score: 0.9, intensity: 0.3 },
+  { id: "m2", path: "Music/Battle.mp3", title: "Battle", vendor: "V", pack: "P", subpack: "", setting: "fantasy", layer: "music", situation: "battle_skirmish", situation_label: "Skirmish", variant: "loop", tier: "core", score: 0.9, intensity: 0.8 },
+  { id: "a1", path: "Amb/TavernAmb.mp3", title: "Tavern Ambience", vendor: "V", pack: "P", subpack: "", setting: "universal", layer: "ambience", situation: "env_tavern", situation_label: "Env: Tavern", variant: "loop", tier: "core", score: 0.9, intensity: 0.2 },
+  { id: "a2", path: "Amb/ForestAmb.mp3", title: "Forest Ambience", vendor: "V", pack: "P", subpack: "", setting: "universal", layer: "ambience", situation: "env_forest", situation_label: "Env: Forest", variant: "loop", tier: "core", score: 0.9, intensity: 0.2 },
+  { id: "w1", path: "Amb/RainWx.mp3", title: "Steady Rain", vendor: "V", pack: "P", subpack: "", setting: "universal", layer: "ambience", situation: "wx_rain", situation_label: "Weather: Rain", variant: "loop", tier: "core", score: 0.9, intensity: 0.3 },
+  { id: "s1", path: "Sfx/Sword.mp3", title: "Sword Slash", vendor: "V", pack: "P", subpack: "", setting: "universal", layer: "sfx", situation: "sfx_combat_melee", situation_label: "SFX: Combat Melee", variant: "plain", tier: "core", score: 0.9, intensity: 0.7 },
 ];
 
 const store = new Map();
@@ -434,7 +488,7 @@ const sandbox = {
   clearInterval: () => {},
   setTimeout: () => 1,
   clearTimeout: () => {},
-  prompt: () => null,
+  prompt: () => "Camp",
   localStorage: {
     getItem: k => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => store.set(k, String(v)),
@@ -468,17 +522,32 @@ async function run() {
   const decks = FakeAudio.instances.slice(0, 2);
   assert.strictEqual(decks.length, 2, "Expected 2 music decks");
 
-  // Click first starter scene (Tavern -> m1 + a1), then mid-crossfade click Combat (m2 + a2)
-  const sceneButtons = getEl("scenesGrid").children;
-  sceneButtons[0].click(); // Tavern
+  function findSandboxBtn(rowIndex, label) {
+    const row = getEl("scenesGrid").children[rowIndex];
+    assert(row, `Missing sandbox row ${rowIndex}`);
+    const btn = row.children.find(c => c.tagName === "BUTTON" && c.textContent === label);
+    assert(btn, `Missing sandbox button "${label}" in row ${rowIndex}`);
+    return btn;
+  }
+
+  // 0) Next in Mood works on initial load (defaults to mood_overland_travel)
+  getEl("musicNextSit").click();
+  await new Promise(r => setImmediate(r));
+  advanceRaf(2500);
+  assert(!decks[0].paused || !decks[1].paused, "Next in Mood on initial load should start music");
+  assert(findSandboxBtn(1, "Overland & Village").className.includes("playing-slot"), "Initial Overland slot should be highlighted");
+
+  // Click Mood: Tavern (row 1) -> m1, then mid-crossfade click Battle: Skirmish (row 0) -> m2
+  findSandboxBtn(1, "Tavern").click();
   await new Promise(r => setImmediate(r));
   advanceRaf(2500);
   assert(!decks[0].paused || !decks[1].paused, "A music deck should be playing");
   assert(!getEl("musicMeta").innerHTML.includes("<img"), "musicMeta must escape HTML metadata");
   assert(getEl("musicMeta").innerHTML.includes("&lt;img onerror=1&gt;"), "musicMeta must render escaped vendor");
+  assert(findSandboxBtn(1, "Tavern").className.includes("playing-slot"), "Active music slot should be highlighted");
 
   // 1) Fade All during crossfade must pause BOTH music decks
-  sceneButtons[4].click(); // Combat crossfade starts
+  findSandboxBtn(0, "Skirmish").click(); // crossfade starts
   await new Promise(r => setImmediate(r));
   advanceRaf(500); // mid-crossfade: both decks active
   assert(!decks[0].paused && !decks[1].paused, "Both decks should be active mid-crossfade");
@@ -506,6 +575,7 @@ async function run() {
 
   getEl("musicStop").click();
   assert(decks[0].paused && decks[1].paused, "Stop Music must pause both decks");
+  assert(!findSandboxBtn(0, "Skirmish").className.includes("playing-slot"), "Stopped music slot must not remain highlighted");
   getEl("musicPlayPause").click();
   const activeAfterStop = decks.find(d => !d.paused);
   assert(activeAfterStop && activeAfterStop.volume > 0.5, "Play after Stop Music must restore music volume");
@@ -524,24 +594,61 @@ async function run() {
   advanceRaf(2000); // finish remaining fadeAllOut
   assert(sfxAudio.paused, "SFX must finish fading and pause even if Stop Music was clicked during Fade All");
 
-  // 4) Starting a new scene during Fade All must NOT wipe the new scene's ambience when Fade All finishes
-  sceneButtons[0].click(); // Tavern -> starts a1 ambience
+  // 4) Environment (single-slot, row 2) + stackable Weather (row 3) behavior
+  findSandboxBtn(2, "Tavern").click(); // starts a1
   await new Promise(r => setImmediate(r));
   advanceRaf(1500);
-  const oldAmbAudio = FakeAudio.instances[FakeAudio.instances.length - 1];
-  assert.strictEqual(getEl("ambCount").textContent, 1, "Old ambience should be active");
+  assert.strictEqual(getEl("ambCount").textContent, 1, "Environment Tavern should add 1 ambience layer");
+
+  findSandboxBtn(3, "Rain").click(); // stacks w1 on top of a1
+  await new Promise(r => setImmediate(r));
+  advanceRaf(1500);
+  assert.strictEqual(getEl("ambCount").textContent, 2, "Weather Rain should stack on top of Environment");
+
+  findSandboxBtn(2, "Forest").click(); // replaces a1 with a2, keeps w1
+  await new Promise(r => setImmediate(r));
+  advanceRaf(1500);
+  assert.strictEqual(getEl("ambCount").textContent, 2, "Switching Environment should replace previous Env without removing Weather");
+
+  // Save custom scene (Forest + Rain), clear ambience, restore it, and verify Env + Weather slot ownership is preserved
+  getEl("saveSceneBtn").click();
+  getEl("clearAmbBtn").click();
+  advanceRaf(1500);
+  assert.strictEqual(getEl("ambCount").textContent, 0, "Clear Ambience should remove all layers");
+  const savedRow = getEl("scenesGrid").children[4];
+  assert(savedRow && savedRow.children[1], "Saved custom scene button should render");
+  savedRow.children[1].click();
+  await new Promise(r => setImmediate(r));
+  advanceRaf(1500);
+  assert.strictEqual(getEl("ambCount").textContent, 2, "Restoring saved scene should restore Forest + Rain");
+  findSandboxBtn(2, "Tavern").click(); // must replace Forest, keeping Rain (still 2)
+  await new Promise(r => setImmediate(r));
+  advanceRaf(1500);
+  assert.strictEqual(getEl("ambCount").textContent, 2, "Switching Environment after scene restore must replace restored Env without removing Weather");
+  findSandboxBtn(2, "Forest").click(); // back to Forest + Rain
+  await new Promise(r => setImmediate(r));
+  advanceRaf(1500);
+
+  findSandboxBtn(3, "Rain").click(); // toggles w1 off, leaves a2
+  await new Promise(r => setImmediate(r));
+  advanceRaf(1500);
+  assert.strictEqual(getEl("ambCount").textContent, 1, "Clicking active Weather again should toggle it off");
+
+  // 5) Starting a new Environment bed during Fade All must NOT wipe the new ambience when Fade All finishes
+  const oldAmbAudio = FakeAudio.instances.find(a => !a.paused && a.src.includes("/audio/id/a2"));
+  assert(oldAmbAudio, "Forest ambience should be active before Fade All");
 
   getEl("fadeAllBtn").click(); // captures oldAmbAudio
   advanceRaf(500);
-  sceneButtons[2].click(); // Combat during Fade All -> replaces ambience with a2
+  findSandboxBtn(2, "Tavern").click(); // replaces a2 with a1 during Fade All
   await new Promise(r => setImmediate(r));
   const newAmbAudio = FakeAudio.instances[FakeAudio.instances.length - 1];
-  assert.notStrictEqual(newAmbAudio, oldAmbAudio, "New scene should create a new ambience audio");
+  assert.notStrictEqual(newAmbAudio, oldAmbAudio, "New environment should create a new ambience audio");
 
   advanceRaf(2500); // Fade All completion callback runs
   assert(oldAmbAudio.paused, "Old ambience captured by Fade All should be paused");
-  assert(!newAmbAudio.paused, "New scene ambience must remain playing after prior Fade All completes");
-  assert.strictEqual(getEl("ambCount").textContent, 1, "New scene ambience must remain in ambienceLayers");
+  assert(!newAmbAudio.paused, "New environment ambience must remain playing after prior Fade All completes");
+  assert.strictEqual(getEl("ambCount").textContent, 1, "New environment ambience must remain in ambienceLayers");
 }
 
 run().catch(err => {

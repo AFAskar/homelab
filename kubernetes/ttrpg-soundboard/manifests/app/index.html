@@ -77,16 +77,24 @@
   }
   .card-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
 
-  /* Scenes bar */
+  /* Sandbox 4-row control bar */
+  .sandbox-rows { display: flex; flex-direction: column; gap: 7px; }
+  .sb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .sb-label { width: 118px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); flex-shrink: 0; }
   .scenes-grid { display: flex; flex-wrap: wrap; gap: 8px; }
   .scene-btn {
     display: inline-flex; align-items: center; gap: 6px;
-    padding: 7px 11px; border-radius: 8px; font-size: 13px; font-weight: 500;
+    padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 500;
     background: var(--panel2); border: 1px solid var(--border);
   }
+  .scene-btn.battle { border-left: 3px solid #e05a5a; }
+  .scene-btn.mood { border-left: 3px solid var(--fantasy); }
+  .scene-btn.env { border-left: 3px solid var(--universal); }
+  .scene-btn.wx { border-left: 3px solid #4c9be8; }
   .scene-btn.fantasy { border-left: 3px solid var(--fantasy); }
   .scene-btn.noir { border-left: 3px solid var(--noir); }
   .scene-btn.custom { border-left: 3px solid var(--universal); }
+  .scene-btn.playing-slot { background: rgba(124,109,240,.28); border-color: var(--accent); color: #fff; font-weight: 600; }
   .scene-btn .del-scene { margin-left: 4px; color: var(--muted); font-size: 11px; padding: 0 3px; }
   .scene-btn .del-scene:hover { color: #ff8c89; }
 
@@ -192,13 +200,13 @@
 </header>
 
 <main>
-  <!-- SCENES -->
+  <!-- SANDBOX INSTANT CONTROL BAR -->
   <section class="card">
     <div class="card-header">
-      <span class="card-title">Scenes (One-Click Layered Presets)</span>
+      <span class="card-title">Sandbox Quick Controls (Click to play · Click again to cycle · Weather stacks on Environment)</span>
       <button id="saveSceneBtn" class="sm primary">+ Save Current as Scene</button>
     </div>
-    <div class="scenes-grid" id="scenesGrid"></div>
+    <div class="sandbox-rows" id="scenesGrid"></div>
   </section>
 
   <!-- MIXER: MUSIC + AMBIENCE + SFX PADS -->
@@ -322,7 +330,13 @@
 
   // Music Deck A/B crossfade
   const musicDecks = [new Audio(), new Audio()];
-  musicDecks.forEach(a => { a.preload = "auto"; a.loop = true; });
+  musicDecks.forEach((a, idx) => {
+    a.preload = "auto";
+    a.loop = true;
+    a.addEventListener("ended", () => {
+      if (activeDeckIdx === idx) updateMusicUI();
+    });
+  });
   let activeDeckIdx = 0;
   let currentMusicTrack = null;
   let fadeRaf = null;
@@ -344,28 +358,71 @@
   let pinnedPaths = [];
   let customScenes = [];
 
-  const STARTER_SCENES = [
-    { name: "🍺 Tavern & Inn", cls: "fantasy", musicSit: "fantasy_tavern_town", ambQuery: ["tavern", "inn", "hearth", "market"], keepAmb: false },
-    { name: "🌲 Overland Travel", cls: "fantasy", musicSit: "fantasy_travel_adventure", ambQuery: ["forest", "wind", "river", "campfire"], keepAmb: false },
-    { name: "🕯️ Dungeon & Crypt", cls: "fantasy", musicSit: "fantasy_dungeon_dark", ambQuery: ["dungeon", "cave", "crypt", "abandoned"], keepAmb: false },
-    { name: "✨ DCC Weird Arcane", cls: "fantasy", musicSit: "fantasy_weird_arcane", ambQuery: ["atmos", "ethereal", "drone", "mystic"], keepAmb: false },
-    { name: "⚔️ Skirmish / Combat", cls: "fantasy", musicSit: "fantasy_combat", ambQuery: null, keepAmb: true },
-    { name: "🐉 Boss Fight", cls: "fantasy", musicSit: "fantasy_boss_epic", ambQuery: ["storm", "thunder", "volcano", "battle"], keepAmb: false },
-    { name: "🕵️ CoC Rainy Office", cls: "noir", musicSit: "noir_jazz_lounge", ambQuery: ["rain", "city rain", "storm"], keepAmb: false },
-    { name: "🔍 Noir Investigation", cls: "noir", musicSit: "noir_mystery_investigation", ambQuery: ["night", "rain", "street", "atmos"], keepAmb: false },
-    { name: "👁️ Cosmic Horror", cls: "noir", musicSit: "noir_horror_dread", ambQuery: ["horror", "asylum", "dread", "atmos"], keepAmb: false },
+  const SANDBOX_ROWS = [
+    {
+      label: "⚔️ Battle", cls: "battle", kind: "music", items: [
+        ["battle_skirmish", "Skirmish"],
+        ["battle_orchestral_boss", "Orchestral Boss"],
+        ["battle_choir_epic", "Choir / God Boss"],
+        ["battle_gothic_boss", "Gothic Boss"],
+        ["battle_electronic", "Electronic / Constructs"],
+        ["battle_rock_metal", "Rock / Metal"],
+      ]
+    },
+    {
+      label: "🧭 Mood / RP", cls: "mood", kind: "music", items: [
+        ["mood_tavern", "Tavern"],
+        ["mood_overland_travel", "Overland & Village"],
+        ["mood_east_asian", "East Asian"],
+        ["mood_court_intrigue", "Royal Court"],
+        ["mood_mystery_spy", "Spy / Intrigue"],
+        ["mood_speakeasy_swing", "Speakeasy"],
+        ["mood_noir_sultry", "Brothel / Noir"],
+        ["mood_feywild_arcane", "Feywild / Arcane"],
+        ["mood_calm_library", "Library / Rest"],
+        ["mood_mechanus_synth", "Mechanus / Synth"],
+        ["mood_underdark_dungeon", "Underdark"],
+        ["mood_gothic_sinister", "Gothic / Shadowfell"],
+        ["mood_hell_horror", "Nine Hells / Horror"],
+      ]
+    },
+    {
+      label: "🌍 Environment", cls: "env", kind: "env", items: [
+        ["env_tavern", "Tavern"],
+        ["env_town_eu", "Town (EU)"],
+        ["env_town_me", "Town (ME)"],
+        ["env_town_asia", "Town (Asia)"],
+        ["env_desert", "Desert"],
+        ["env_forest", "Forest"],
+        ["env_campfire", "Campfire"],
+        ["env_dungeon_cave", "Dungeon / Cave"],
+        ["env_sea_ship", "Sea / Ship"],
+        ["env_eerie_horror", "Eerie / Horror"],
+      ]
+    },
+    {
+      label: "⛈️ Weather", cls: "wx", kind: "wx", items: [
+        ["wx_rain", "Rain"],
+        ["wx_thunder_lightning", "Thunder & Lightning"],
+        ["wx_snow_blizzard", "Snow / Blizzard"],
+        ["wx_wind_storm", "Wind / Sandstorm / Storm"],
+      ]
+    },
   ];
+  const cycleIdxByCat = new Map();
+  let activeEnvTrackId = null;
+  const activeWxByCat = new Map();
 
   const DEFAULT_PAD_QUERIES = [
     ["sword", "slash", "blade", "archer"],
-    ["fireball", "fire", "spell", "arcane"],
-    ["dragon", "roar", "monster", "zombie"],
-    ["thunder", "lightning", "boom", "impact"],
-    ["door", "creak", "footstep"],
-    ["horror", "scream", "whisper", "sting"],
-    ["braam", "sub drop", "downer"],
-    ["victory", "fanfare", "bell"],
-    ["crit", "hit", "punch", "explosion"],
+    ["fire", "flame", "fireball", "burst"],
+    ["portal", "teleport", "warp", "arcane"],
+    ["lightning", "bolt", "shock", "spell"],
+    ["roar", "growl", "snarl", "monster"],
+    ["boom", "low hit", "rumble", "braam"],
+    ["whisper", "scream", "horror", "sting"],
+    ["whip", "vine", "nature", "verdant"],
+    ["shield", "arrow", "impact", "hit"],
   ];
 
   const $ = id => document.getElementById(id);
@@ -469,6 +526,7 @@
     $("musicTitle").textContent = currentMusicTrack.title;
     $("musicMeta").innerHTML = `<span class="badge ${escapeHtml(currentMusicTrack.setting)}">${escapeHtml(currentMusicTrack.situation_label)}</span> <span>${escapeHtml(currentMusicTrack.vendor)} · ${escapeHtml(currentMusicTrack.pack)}</span>`;
     $("musicPlayPause").textContent = deck.paused ? "▶ Play" : "⏸ Pause";
+    renderScenes();
   }
 
   setInterval(() => {
@@ -492,6 +550,7 @@
     audio.play().catch(() => {
       if (ambienceLayers.get(track.id) === entry) {
         ambienceLayers.delete(track.id);
+        clearAmbienceOwnership(track.id);
         renderAmbience();
       }
     });
@@ -507,10 +566,18 @@
     renderAmbience();
   }
 
+  function clearAmbienceOwnership(trackId) {
+    if (activeEnvTrackId === trackId) activeEnvTrackId = null;
+    for (const [cat, id] of activeWxByCat.entries()) {
+      if (id === trackId) activeWxByCat.delete(cat);
+    }
+  }
+
   function removeAmbience(trackId, immediate = false) {
     const entry = ambienceLayers.get(trackId);
     if (!entry) return;
     ambienceLayers.delete(trackId);
+    clearAmbienceOwnership(trackId);
     renderAmbience();
     if (immediate) {
       entry.audio.pause();
@@ -541,6 +608,7 @@
 
   function renderAmbience() {
     $("ambCount").textContent = ambienceLayers.size;
+    renderScenes();
     const list = $("ambList");
     if (ambienceLayers.size === 0) {
       list.innerHTML = `<div class="empty-hint">No ambience beds active. Click <b>+ Amb</b> on any track or pick a Scene.</div>`;
@@ -631,6 +699,7 @@
           if (ambienceLayers.get(item.id) === item.e) {
             item.e.audio.pause();
             ambienceLayers.delete(item.id);
+            clearAmbienceOwnership(item.id);
             removedAmb = true;
           }
         }
@@ -678,17 +747,66 @@
     return pickRandom(pool);
   }
 
-  function activateStarterScene(sc) {
-    const musicPool = allTracks.filter(t => t.tier === "core" && t.layer === "music" && t.situation === sc.musicSit);
-    const chosenMusic = pickRandom(musicPool);
-    if (chosenMusic) playMusic(chosenMusic);
+  function rankedPool(cat) {
+    const isBattle = cat.startsWith("battle_");
+    return allTracks
+      .filter(t => t.tier === "core" && t.situation === cat)
+      .sort((a, b) => {
+        const ra = (a.score || 0) + (isBattle ? 0.10 * (a.intensity || 0) : 0);
+        const rb = (b.score || 0) + (isBattle ? 0.10 * (b.intensity || 0) : 0);
+        return rb - ra;
+      });
+  }
 
-    if (!sc.keepAmb) {
-      clearAmbience(false);
-      if (sc.ambQuery) {
-        const chosenAmb = findTrackByKeywords(["ambience"], sc.ambQuery);
-        if (chosenAmb) addAmbience(chosenAmb, 0.55);
+  function nextInCategory(cat, excludeIds = null) {
+    let pool = rankedPool(cat);
+    if (excludeIds && excludeIds.size) {
+      pool = pool.filter(t => !excludeIds.has(t.id));
+    }
+    if (!pool.length) return null;
+    // Cycle through top 12 highest-scoring audio-verified tracks
+    const topN = pool.slice(0, Math.min(12, pool.length));
+    const idx = (cycleIdxByCat.get(cat) || 0) % topN.length;
+    cycleIdxByCat.set(cat, idx + 1);
+    return topN[idx];
+  }
+
+  function triggerSandboxSlot(kind, cat) {
+    if (kind === "music") {
+      const t = nextInCategory(cat);
+      if (t) playMusic(t);
+      renderScenes();
+      return;
+    }
+    if (kind === "env") {
+      // Replace previous Environment bed without touching stacked Weather beds!
+      const t = nextInCategory(cat, new Set(activeWxByCat.values()));
+      if (t) {
+        if (activeEnvTrackId !== null && ambienceLayers.has(activeEnvTrackId)) {
+          removeAmbience(activeEnvTrackId, false);
+        }
+        activeEnvTrackId = t.id;
+        addAmbience(t, 0.55);
       }
+      renderScenes();
+      return;
+    }
+    if (kind === "wx") {
+      // Toggle Weather bed on/off, stacking cleanly on top of Environment!
+      const prevId = activeWxByCat.get(cat);
+      if (prevId !== undefined && ambienceLayers.has(prevId)) {
+        removeAmbience(prevId, false);
+        activeWxByCat.delete(cat);
+      } else {
+        const ownedIds = new Set(activeWxByCat.values());
+        if (activeEnvTrackId !== null) ownedIds.add(activeEnvTrackId);
+        const t = nextInCategory(cat, ownedIds);
+        if (t) {
+          activeWxByCat.set(cat, t.id);
+          addAmbience(t, 0.45);
+        }
+      }
+      renderScenes();
     }
   }
 
@@ -698,36 +816,84 @@
       playMusic(byPath.get(sc.musicPath));
     }
     clearAmbience(false);
+    activeEnvTrackId = null;
+    activeWxByCat.clear();
     for (const a of (sc.ambiences || [])) {
-      if (byPath.has(a.path)) addAmbience(byPath.get(a.path), a.vol ?? 0.55);
+      if (!byPath.has(a.path)) continue;
+      const t = byPath.get(a.path);
+      addAmbience(t, a.vol ?? 0.55);
+      const legacyNoSlot = a.slot === undefined;
+      if (a.slot === "env" || (legacyNoSlot && activeEnvTrackId === null && t.situation && t.situation.startsWith("env_"))) {
+        activeEnvTrackId = t.id;
+      } else if (a.slot === "wx" || (legacyNoSlot && t.situation && t.situation.startsWith("wx_"))) {
+        activeWxByCat.set(a.wxCat || t.situation, t.id);
+      }
     }
+    renderScenes();
   }
 
   function renderScenes() {
     const grid = $("scenesGrid");
+    const focusedKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.slotKey : null;
+    let restoreFocusEl = null;
     grid.innerHTML = "";
-    for (const sc of STARTER_SCENES) {
-      const b = document.createElement("button");
-      b.className = `scene-btn ${sc.cls}`;
-      b.textContent = sc.name;
-      b.addEventListener("click", () => activateStarterScene(sc));
-      grid.appendChild(b);
+    for (const rowDef of SANDBOX_ROWS) {
+      const row = document.createElement("div");
+      row.className = "sb-row";
+      const lbl = document.createElement("span");
+      lbl.className = "sb-label";
+      lbl.textContent = rowDef.label;
+      row.appendChild(lbl);
+
+      for (const [cat, name] of rowDef.items) {
+        const cnt = allTracks.filter(t => t.tier === "core" && t.situation === cat).length;
+        if (cnt === 0) continue;
+        const b = document.createElement("button");
+        const slotKey = `${rowDef.kind}:${cat}`;
+        b.dataset.slotKey = slotKey;
+        const musicPlaying = Boolean(currentMusicTrack && !musicDecks[activeDeckIdx].paused);
+        const isActive =
+          (rowDef.kind === "music" && musicPlaying && currentMusicTrack.situation === cat) ||
+          (rowDef.kind === "env" && activeEnvTrackId !== null && ambienceLayers.has(activeEnvTrackId) && ambienceLayers.get(activeEnvTrackId).track.situation === cat) ||
+          (rowDef.kind === "wx" && activeWxByCat.has(cat) && ambienceLayers.has(activeWxByCat.get(cat)));
+        b.className = `scene-btn ${rowDef.cls}${isActive ? " playing-slot" : ""}`;
+        b.textContent = name;
+        b.title = `${cnt} audio-verified tracks`;
+        b.addEventListener("click", () => triggerSandboxSlot(rowDef.kind, cat));
+        if (focusedKey === slotKey) restoreFocusEl = b;
+        row.appendChild(b);
+      }
+      grid.appendChild(row);
     }
-    customScenes.forEach((sc, idx) => {
-      const b = document.createElement("button");
-      b.className = "scene-btn custom";
-      b.innerHTML = `<span>★ ${escapeHtml(sc.name)}</span><span class="del-scene" title="Delete scene">×</span>`;
-      b.addEventListener("click", e => {
-        if (e.target.classList.contains("del-scene")) {
-          customScenes.splice(idx, 1);
-          localStorage.setItem(LS_SCENES, JSON.stringify(customScenes));
-          renderScenes();
-          return;
-        }
-        activateCustomScene(sc);
+
+    if (customScenes.length) {
+      const row = document.createElement("div");
+      row.className = "sb-row";
+      const lbl = document.createElement("span");
+      lbl.className = "sb-label";
+      lbl.textContent = "★ Saved";
+      row.appendChild(lbl);
+      customScenes.forEach((sc, idx) => {
+        const b = document.createElement("button");
+        const slotKey = `custom:${idx}`;
+        b.dataset.slotKey = slotKey;
+        b.className = "scene-btn custom";
+        b.innerHTML = `<span>★ ${escapeHtml(sc.name)}</span><span class="del-scene" title="Delete scene">×</span>`;
+        b.addEventListener("click", e => {
+          if (e.target.classList.contains("del-scene")) {
+            customScenes.splice(idx, 1);
+            localStorage.setItem(LS_SCENES, JSON.stringify(customScenes));
+            renderScenes();
+            return;
+          }
+          activateCustomScene(sc);
+        });
+        if (focusedKey === slotKey) restoreFocusEl = b;
+        row.appendChild(b);
       });
-      grid.appendChild(b);
-    });
+      grid.appendChild(row);
+    }
+    if (restoreFocusEl) restoreFocusEl.focus();
   }
 
   function initPins() {
@@ -947,8 +1113,12 @@
     updateMusicUI();
   });
   $("musicNextSit").addEventListener("click", () => {
-    const sit = currentMusicTrack ? currentMusicTrack.situation : "fantasy_travel_adventure";
-    const pool = allTracks.filter(t => t.tier === "core" && t.layer === "music" && t.situation === sit && (!currentMusicTrack || t.id !== currentMusicTrack.id));
+    const sits = currentMusicTrack ? [currentMusicTrack.situation] : ["mood_overland_travel", "fantasy_travel_adventure"];
+    let pool = [];
+    for (const sit of sits) {
+      pool = allTracks.filter(t => t.tier === "core" && t.layer === "music" && t.situation === sit && (!currentMusicTrack || t.id !== currentMusicTrack.id));
+      if (pool.length) break;
+    }
     const next = pickRandom(pool);
     if (next) playMusic(next);
   });
@@ -985,7 +1155,15 @@
     customScenes.push({
       name: name.trim(),
       musicPath: currentMusicTrack ? currentMusicTrack.path : null,
-      ambiences: Array.from(ambienceLayers.values()).map(e => ({ path: e.track.path, vol: e.vol })),
+      ambiences: Array.from(ambienceLayers.values()).map(e => {
+        const wxEntry = Array.from(activeWxByCat.entries()).find(([, id]) => id === e.track.id);
+        return {
+          path: e.track.path,
+          vol: e.vol,
+          slot: e.track.id === activeEnvTrackId ? "env" : (wxEntry ? "wx" : null),
+          ...(wxEntry ? { wxCat: wxEntry[0] } : {}),
+        };
+      }),
     });
     localStorage.setItem(LS_SCENES, JSON.stringify(customScenes));
     renderScenes();
