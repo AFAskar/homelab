@@ -758,8 +758,11 @@
       });
   }
 
-  function nextInCategory(cat) {
-    const pool = rankedPool(cat);
+  function nextInCategory(cat, excludeIds = null) {
+    let pool = rankedPool(cat);
+    if (excludeIds && excludeIds.size) {
+      pool = pool.filter(t => !excludeIds.has(t.id));
+    }
     if (!pool.length) return null;
     // Cycle through top 12 highest-scoring audio-verified tracks
     const topN = pool.slice(0, Math.min(12, pool.length));
@@ -777,11 +780,11 @@
     }
     if (kind === "env") {
       // Replace previous Environment bed without touching stacked Weather beds!
-      if (activeEnvTrackId !== null && ambienceLayers.has(activeEnvTrackId)) {
-        removeAmbience(activeEnvTrackId, false);
-      }
-      const t = nextInCategory(cat);
+      const t = nextInCategory(cat, new Set(activeWxByCat.values()));
       if (t) {
+        if (activeEnvTrackId !== null && ambienceLayers.has(activeEnvTrackId)) {
+          removeAmbience(activeEnvTrackId, false);
+        }
         activeEnvTrackId = t.id;
         addAmbience(t, 0.55);
       }
@@ -795,7 +798,9 @@
         removeAmbience(prevId, false);
         activeWxByCat.delete(cat);
       } else {
-        const t = nextInCategory(cat);
+        const ownedIds = new Set(activeWxByCat.values());
+        if (activeEnvTrackId !== null) ownedIds.add(activeEnvTrackId);
+        const t = nextInCategory(cat, ownedIds);
         if (t) {
           activeWxByCat.set(cat, t.id);
           addAmbience(t, 0.45);
@@ -821,7 +826,7 @@
       if (a.slot === "env" || (legacyNoSlot && activeEnvTrackId === null && t.situation && t.situation.startsWith("env_"))) {
         activeEnvTrackId = t.id;
       } else if (a.slot === "wx" || (legacyNoSlot && t.situation && t.situation.startsWith("wx_"))) {
-        activeWxByCat.set(t.situation, t.id);
+        activeWxByCat.set(a.wxCat || t.situation, t.id);
       }
     }
     renderScenes();
@@ -829,6 +834,8 @@
 
   function renderScenes() {
     const grid = $("scenesGrid");
+    const focusedKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.slotKey : null;
+    let restoreFocusEl = null;
     grid.innerHTML = "";
     for (const rowDef of SANDBOX_ROWS) {
       const row = document.createElement("div");
@@ -842,6 +849,8 @@
         const cnt = allTracks.filter(t => t.tier === "core" && t.situation === cat).length;
         if (cnt === 0) continue;
         const b = document.createElement("button");
+        const slotKey = `${rowDef.kind}:${cat}`;
+        b.dataset.slotKey = slotKey;
         const musicPlaying = Boolean(currentMusicTrack && !musicDecks[activeDeckIdx].paused);
         const isActive =
           (rowDef.kind === "music" && musicPlaying && currentMusicTrack.situation === cat) ||
@@ -851,6 +860,7 @@
         b.textContent = name;
         b.title = `${cnt} audio-verified tracks`;
         b.addEventListener("click", () => triggerSandboxSlot(rowDef.kind, cat));
+        if (focusedKey === slotKey) restoreFocusEl = b;
         row.appendChild(b);
       }
       grid.appendChild(row);
@@ -865,6 +875,8 @@
       row.appendChild(lbl);
       customScenes.forEach((sc, idx) => {
         const b = document.createElement("button");
+        const slotKey = `custom:${idx}`;
+        b.dataset.slotKey = slotKey;
         b.className = "scene-btn custom";
         b.innerHTML = `<span>★ ${escapeHtml(sc.name)}</span><span class="del-scene" title="Delete scene">×</span>`;
         b.addEventListener("click", e => {
@@ -876,10 +888,12 @@
           }
           activateCustomScene(sc);
         });
+        if (focusedKey === slotKey) restoreFocusEl = b;
         row.appendChild(b);
       });
       grid.appendChild(row);
     }
+    if (restoreFocusEl) restoreFocusEl.focus();
   }
 
   function initPins() {
@@ -1141,11 +1155,15 @@
     customScenes.push({
       name: name.trim(),
       musicPath: currentMusicTrack ? currentMusicTrack.path : null,
-      ambiences: Array.from(ambienceLayers.values()).map(e => ({
-        path: e.track.path,
-        vol: e.vol,
-        slot: e.track.id === activeEnvTrackId ? "env" : (activeWxByCat.get(e.track.situation) === e.track.id ? "wx" : null),
-      })),
+      ambiences: Array.from(ambienceLayers.values()).map(e => {
+        const wxEntry = Array.from(activeWxByCat.entries()).find(([, id]) => id === e.track.id);
+        return {
+          path: e.track.path,
+          vol: e.vol,
+          slot: e.track.id === activeEnvTrackId ? "env" : (wxEntry ? "wx" : null),
+          ...(wxEntry ? { wxCat: wxEntry[0] } : {}),
+        };
+      }),
     });
     localStorage.setItem(LS_SCENES, JSON.stringify(customScenes));
     renderScenes();
