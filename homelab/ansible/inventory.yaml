@@ -4,12 +4,19 @@ all:
     k3s_bootstrap_host: pos
     k3s_data_dir: /var/lib/rancher/k3s
     k3s_api_port: 6443
+    k3s_resolv_conf: /etc/rancher/k3s/resolv.conf
+    # IPv4-only recursive upstreams for k3s pods (avoids Tailscale IPv6 MagicDNS
+    # and bootstrap/VIP dependencies; home.internal stays on coredns-custom).
+    k3s_upstream_nameservers:
+      - 1.1.1.1
+      - 9.9.9.9
     k3s_common_config:
       cluster-cidr: 10.42.0.0/16
       service-cidr: 10.43.0.0/16
       cluster-dns: 10.43.0.10
       cluster-domain: cluster.local
       flannel-backend: vxlan
+      resolv-conf: '{{ k3s_resolv_conf }}'
       disable-network-policy: false
       disable-cloud-controller: false
       disable-kube-proxy: false
