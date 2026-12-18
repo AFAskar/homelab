@@ -10,6 +10,7 @@
           - ha_topology_reviewed | bool
           - groups.control_plane | length == 3
           - ha_virtual_ip | length > 0
+          - k3s_upstream_nameservers | length > 0
           - inventory_hostname == 'pos' or ansible_facts.distribution == 'Alpine'
           - node_ip in ansible_facts.all_ipv4_addresses
           - ansible_facts.default_ipv4.interface == node_interface
@@ -184,6 +185,25 @@
           ansible.builtin.systemd_service:
             name: k3s
             state: started
+    - name: Write IPv4-only kubelet resolv.conf
+      ansible.builtin.copy:
+        content: |
+          # Managed by homelab/ansible/cluster.yaml; avoids Tailscale IPv6 MagicDNS in IPv4-only pods.
+          {% for ns in k3s_upstream_nameservers %}
+          nameserver {{ ns }}
+          {% endfor %}
+        dest: '{{ k3s_resolv_conf }}'
+        mode: '0644'
+      register: ha_pos_resolv_conf
+    - name: Check whether POS has already converged this resolv.conf
+      ansible.builtin.stat:
+        path: '{{ k3s_resolv_conf }}.applied'
+      register: ha_pos_resolv_applied_stat
+    - name: Read POS applied resolv.conf checksum
+      ansible.builtin.slurp:
+        src: '{{ k3s_resolv_conf }}.applied'
+      when: ha_pos_resolv_applied_stat.stat.exists
+      register: ha_pos_resolv_applied
     - name: Enable embedded etcd and preserve existing server settings
       ansible.builtin.copy:
         content: >-
@@ -194,9 +214,14 @@
         backup: true
       register: ha_pos_config
       no_log: true
-      notify: Restart POS k3s
-    - name: Apply the datastore configuration before readiness checks
-      ansible.builtin.meta: flush_handlers
+    - name: Restart POS k3s when server or resolver configuration needs convergence
+      ansible.builtin.systemd_service:
+        name: k3s
+        state: restarted
+      when: >-
+        ha_pos_config.changed
+        or ha_pos_resolv_conf.changed
+        or ((ha_pos_resolv_applied.content | default('') | b64decode | trim) != ha_pos_resolv_conf.checksum)
     - name: Wait for embedded etcd initialization
       ansible.builtin.wait_for:
         path: '{{ k3s_data_dir }}/server/db/etcd/member'
@@ -208,16 +233,16 @@
       until: ha_pos_ready.rc == 0
       retries: 30
       delay: 5
+    - name: Record converged POS resolv.conf checksum
+      ansible.builtin.copy:
+        content: '{{ ha_pos_resolv_conf.checksum }}'
+        dest: '{{ k3s_resolv_conf }}.applied'
+        mode: '0644'
     - name: Read the existing join token without logging it
       ansible.builtin.slurp:
         src: '{{ k3s_data_dir }}/server/token'
       register: ha_token
       no_log: true
-  handlers:
-    - name: Restart POS k3s
-      ansible.builtin.systemd_service:
-        name: k3s
-        state: restarted
 
 - name: Join additional servers one at a time without uninstalling their agents
   hosts: control_plane:!pos
@@ -231,6 +256,25 @@
         path: /etc/rancher/k3s
         state: directory
         mode: '0700'
+    - name: Write IPv4-only kubelet resolv.conf
+      ansible.builtin.copy:
+        content: |
+          # Managed by homelab/ansible/cluster.yaml; avoids Tailscale IPv6 MagicDNS in IPv4-only pods.
+          {% for ns in k3s_upstream_nameservers %}
+          nameserver {{ ns }}
+          {% endfor %}
+        dest: '{{ k3s_resolv_conf }}'
+        mode: '0644'
+      register: ha_join_resolv_conf
+    - name: Check whether this server has already converged this resolv.conf
+      ansible.builtin.stat:
+        path: '{{ k3s_resolv_conf }}.applied'
+      register: ha_join_resolv_applied_stat
+    - name: Read applied resolv.conf checksum on this server
+      ansible.builtin.slurp:
+        src: '{{ k3s_resolv_conf }}.applied'
+      when: ha_join_resolv_applied_stat.stat.exists
+      register: ha_join_resolv_applied
     - name: Install the existing cluster join token privately
       ansible.builtin.copy:
         content: '{{ hostvars[k3s_bootstrap_host].ha_token.content | b64decode }}'
@@ -273,7 +317,10 @@
       ansible.builtin.service:
         name: k3s
         enabled: true
-        state: '{{ "restarted" if ha_join_config.changed or ha_server_unit.changed else "started" }}'
+        state: >-
+          {{ "restarted" if ha_join_config.changed or ha_join_resolv_conf.changed or ha_server_unit.changed
+             or ((ha_join_resolv_applied.content | default('') | b64decode | trim) != ha_join_resolv_conf.checksum)
+             else "started" }}
     - name: Wait for this server to pass authenticated API readiness
       ansible.builtin.command: /usr/local/bin/k3s kubectl get --raw=/readyz
       register: ha_join_ready
@@ -284,6 +331,11 @@
     - name: Verify this node is Ready before joining another voter
       ansible.builtin.command: '/usr/local/bin/k3s kubectl wait --for=condition=Ready node/{{ inventory_hostname }} --timeout=180s'
       changed_when: false
+    - name: Record converged server resolv.conf checksum
+      ansible.builtin.copy:
+        content: '{{ ha_join_resolv_conf.checksum }}'
+        dest: '{{ k3s_resolv_conf }}.applied'
+        mode: '0644'
 
 - name: Verify the complete three-voter control plane
   hosts: pos
@@ -297,3 +349,31 @@
       ansible.builtin.assert:
         that: >-
           (ha_members.stdout | from_json)['items'] | map(attribute='metadata.name') | sort == groups.control_plane | sort
+    - name: Read rendered kubelet resolv.conf checksum
+      ansible.builtin.stat:
+        path: '{{ k3s_resolv_conf }}'
+        checksum_algorithm: sha256
+      register: ha_resolv_conf_stat
+    - name: Read current CoreDNS resolver checksum annotation
+      ansible.builtin.command: >-
+        /usr/local/bin/k3s kubectl -n kube-system get deployment/coredns
+        -o jsonpath='{.spec.template.metadata.annotations.homelab\.local/resolv-conf-sha256}'
+      register: ha_coredns_resolv_annotation
+      changed_when: false
+    - name: Reconcile CoreDNS pod template with current kubelet resolv.conf checksum
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - -n
+          - kube-system
+          - patch
+          - deployment/coredns
+          - --type=strategic
+          - -p
+          - '{{ {"spec": {"template": {"metadata": {"annotations": {"homelab.local/resolv-conf-sha256": ha_resolv_conf_stat.stat.checksum}}}}} | to_json }}'
+      when: ha_coredns_resolv_annotation.stdout != ha_resolv_conf_stat.stat.checksum
+      changed_when: true
+    - name: Verify CoreDNS rollout is complete
+      ansible.builtin.command: /usr/local/bin/k3s kubectl -n kube-system rollout status deployment/coredns --timeout=120s
+      changed_when: false

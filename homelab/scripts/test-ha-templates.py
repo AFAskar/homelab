@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Exercise rendered HA firewall/service templates without changing host rules."""
+import base64
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -92,6 +94,65 @@ class TemplateTests(unittest.TestCase):
             self.assertNotIn('DOCKER', generated)
             for call in map(json.loads, calls.read_text().splitlines()):
                 self.assertNotIn('-F', call)
+
+    def test_k3s_resolv_conf_is_ipv4_only_and_reconciles_coredns_deterministically(self):
+        inventory = yaml.safe_load((ROOT / 'homelab/ansible/inventory.yaml').read_text())['all']['vars']
+        nameservers = inventory['k3s_upstream_nameservers']
+        self.assertGreaterEqual(len(nameservers), 2)
+        for addr in nameservers:
+            self.assertIsInstance(ipaddress.ip_address(addr), ipaddress.IPv4Address)
+            self.assertNotEqual(addr, inventory['ha_virtual_ip'])
+        self.assertEqual(inventory['k3s_common_config']['resolv-conf'], '{{ k3s_resolv_conf }}')
+
+        plays = yaml.safe_load((ROOT / 'homelab/ansible/cluster.yaml').read_text())
+        env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+        env.filters['b64decode'] = lambda s: base64.b64decode(s).decode()
+
+        pos_tasks = plays[2]['tasks']
+        pos_restart = next(t for t in pos_tasks if t.get('name', '').startswith('Restart POS k3s'))
+        pos_ready_idx = next(i for i, t in enumerate(pos_tasks) if 'authenticated API' in t.get('name', ''))
+        pos_applied_idx = next(i for i, t in enumerate(pos_tasks) if 'Record converged POS' in t.get('name', ''))
+        self.assertGreater(pos_applied_idx, pos_ready_idx)
+
+        checksum = 'abc123'
+        stale_b64 = base64.b64encode(b'old999').decode()
+        match_b64 = base64.b64encode(checksum.encode()).decode()
+
+        # Interrupted run: files unchanged on disk, applied marker missing or stale -> must restart.
+        pos_cond = env.from_string('{{ ' + pos_restart['when'] + ' }}')
+        self.assertEqual(pos_cond.render(
+            ha_pos_config={'changed': False}, ha_pos_resolv_conf={'changed': False, 'checksum': checksum},
+            ha_pos_resolv_applied={}), 'True')
+        self.assertEqual(pos_cond.render(
+            ha_pos_config={'changed': False}, ha_pos_resolv_conf={'changed': False, 'checksum': checksum},
+            ha_pos_resolv_applied={'content': stale_b64}), 'True')
+        # Converged rerun: files unchanged and applied marker matches -> no restart.
+        self.assertEqual(pos_cond.render(
+            ha_pos_config={'changed': False}, ha_pos_resolv_conf={'changed': False, 'checksum': checksum},
+            ha_pos_resolv_applied={'content': match_b64}), 'False')
+
+        join_tasks = plays[3]['tasks']
+        join_svc = next(t for t in join_tasks if 'Enable and converge the server service' in t.get('name', ''))
+        join_ready_idx = next(i for i, t in enumerate(join_tasks) if 'Verify this node is Ready' in t.get('name', ''))
+        join_applied_idx = next(i for i, t in enumerate(join_tasks) if 'Record converged server' in t.get('name', ''))
+        self.assertGreater(join_applied_idx, join_ready_idx)
+
+        join_state = env.from_string(join_svc['ansible.builtin.service']['state'])
+        self.assertEqual(join_state.render(
+            ha_join_config={'changed': False}, ha_join_resolv_conf={'changed': False, 'checksum': checksum},
+            ha_server_unit={'changed': False}, ha_join_resolv_applied={}).strip(), 'restarted')
+        self.assertEqual(join_state.render(
+            ha_join_config={'changed': False}, ha_join_resolv_conf={'changed': False, 'checksum': checksum},
+            ha_server_unit={'changed': False}, ha_join_resolv_applied={'content': stale_b64}).strip(), 'restarted')
+        self.assertEqual(join_state.render(
+            ha_join_config={'changed': False}, ha_join_resolv_conf={'changed': False, 'checksum': checksum},
+            ha_server_unit={'changed': False}, ha_join_resolv_applied={'content': match_b64}).strip(), 'started')
+
+        verify_tasks = plays[-1]['tasks']
+        patch_task = next(t for t in verify_tasks if 'Reconcile CoreDNS' in t.get('name', ''))
+        self.assertIn('ha_coredns_resolv_annotation.stdout != ha_resolv_conf_stat.stat.checksum', patch_task['when'])
+        rollout_task = next(t for t in verify_tasks if 'rollout' in t.get('name', '').lower())
+        self.assertNotIn('when', rollout_task)
 
 
 if __name__ == '__main__':
