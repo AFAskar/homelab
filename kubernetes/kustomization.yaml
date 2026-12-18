@@ -15,4 +15,5 @@ resources:
   - pelican/pelican.yaml
   - mpmb/mpmb.yaml
   - navidrome/navidrome.yaml
+  - ttrpg-soundboard/ttrpg-soundboard.yaml
   - cyberpunk-tcg/cyberpunk-tcg.yaml
