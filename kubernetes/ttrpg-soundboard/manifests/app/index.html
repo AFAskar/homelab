@@ -455,11 +455,12 @@
   function addAmbience(track, vol = 0.55) {
     if (!track) return;
     if (ambienceLayers.has(track.id)) return;
+    const safeVol = Math.max(0, Math.min(1, Number(vol) || 0));
     const audio = new Audio(trackUrl(track));
     audio.loop = true;
     audio.volume = 0;
     audio.play().catch(() => {});
-    const entry = { track, audio, vol, muted: false };
+    const entry = { track, audio, vol: safeVol, muted: false };
     ambienceLayers.set(track.id, entry);
     // Smooth 1.2s fade in
     const t0 = performance.now();
@@ -517,7 +518,7 @@
         <button class="sm danger rm-btn">×</button>
       `;
       row.querySelector('input[type="range"]').addEventListener("input", e => {
-        entry.vol = parseFloat(e.target.value);
+        entry.vol = Math.max(0, Math.min(1, Number(e.target.value) || 0));
         applyVolumes();
       });
       row.querySelector(".mute-btn").addEventListener("click", () => {
@@ -836,8 +837,19 @@
   $("musicPlayPause").addEventListener("click", () => {
     const deck = musicDecks[activeDeckIdx];
     if (!currentMusicTrack) return;
-    if (deck.paused) deck.play().catch(() => {});
-    else deck.pause();
+    if (fadeRaf) {
+      cancelAnimationFrame(fadeRaf);
+      fadeRaf = null;
+      const otherDeck = musicDecks[1 - activeDeckIdx];
+      otherDeck.pause();
+      otherDeck.volume = 0;
+    }
+    if (deck.paused) {
+      deck.volume = Math.max(0, Math.min(1, musicVolume * masterVolume));
+      deck.play().catch(() => {});
+    } else {
+      deck.pause();
+    }
     updateMusicUI();
   });
   $("musicStop").addEventListener("click", () => {

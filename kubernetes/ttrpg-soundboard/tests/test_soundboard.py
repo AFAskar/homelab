@@ -5,7 +5,6 @@ from __future__ import annotations
 import errno
 import http.client
 import json
-import os
 import re
 import sys
 import tempfile
@@ -161,6 +160,46 @@ class SoundboardBackendTests(unittest.TestCase):
         self.assertEqual(raw, b"ID3")
         self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
 
+    def test_symlink_to_non_audio_inside_root_is_rejected(self) -> None:
+        # Symlink with an audio extension pointing to a non-audio file inside AUDIO_ROOT
+        link_file = self.root / "Combat" / "disguised.mp3"
+        link_file.symlink_to(self.root / "evil.html")
+
+        # Symlinked directory inside AUDIO_ROOT
+        link_dir = self.root / "LinkedCombat"
+        link_dir.symlink_to(self.root / "Combat")
+
+        # Neither symlink should be indexed by scan_library
+        records = classifier.scan_library(self.root)
+        paths = [r["path"] for r in records]
+        self.assertEqual(paths, ["Combat/B_Battle.mp3"])
+
+        # safe_audio_path must reject both symlinks directly
+        self.assertIsNone(server.safe_audio_path("Combat/disguised.mp3"))
+        self.assertIsNone(server.safe_audio_path("LinkedCombat/B_Battle.mp3"))
+
+        # Rescan and verify HTTP /audio/* rejects the symlinked paths
+        status, _, _ = self._request("POST", "/api/rescan")
+        self.assertEqual(status, 200)
+        status, _, _ = self._request("GET", "/audio/Combat/disguised.mp3")
+        self.assertEqual(status, 404)
+        status, _, _ = self._request("GET", "/audio/LinkedCombat/B_Battle.mp3")
+        self.assertEqual(status, 404)
+
+    def test_serve_audio_handles_vanished_file_and_io_error(self) -> None:
+        # File vanishes between indexing and request -> 404
+        (self.root / "Combat" / "B_Battle.mp3").unlink()
+        status, _, _ = self._request("GET", "/audio/Combat/B_Battle.mp3")
+        self.assertEqual(status, 404)
+
+        # Recreate file and simulate SMB EIO on os.open -> 503
+        (self.root / "Combat" / "B_Battle.mp3").write_bytes(b"ID3" + b"\x01" * 64)
+        with mock.patch.object(
+            server.os, "open", side_effect=OSError(errno.EIO, "Simulated SMB I/O error")
+        ):
+            status, _, _ = self._request("GET", "/audio/Combat/B_Battle.mp3")
+            self.assertEqual(status, 503)
+
     def test_index_html_escapes_metadata_and_fades_all_decks_and_sfx(self) -> None:
         html = (APP_DIR / "index.html").read_text(encoding="utf-8")
 
@@ -183,6 +222,19 @@ class SoundboardBackendTests(unittest.TestCase):
         self.assertIn("musicDecks.map", fade_body)
         self.assertIn("activeSfx", fade_body)
         self.assertNotIn("const deck = musicDecks[activeDeckIdx]", fade_body)
+
+        # musicPlayPause must cancel active fadeRaf and restore volume on resume
+        m_pp = re.search(r'\$\("musicPlayPause"\)\.addEventListener\("click",\s*\(\)\s*=>\s*\{.*?\n  \}\);', html, re.S)
+        self.assertIsNotNone(m_pp)
+        pp_body = m_pp.group(0)
+        self.assertIn("cancelAnimationFrame(fadeRaf)", pp_body)
+        self.assertIn("deck.volume = Math.max(0, Math.min(1, musicVolume * masterVolume))", pp_body)
+
+        # addAmbience must coerce and clamp vol to prevent unescaped localStorage injection
+        m_amb = re.search(r"function addAmbience\(.*?\)\s*\{.*?\n  \}", html, re.S)
+        self.assertIsNotNone(m_amb)
+        amb_body = m_amb.group(0)
+        self.assertIn("Math.max(0, Math.min(1, Number(vol) || 0))", amb_body)
 
 
 if __name__ == "__main__":

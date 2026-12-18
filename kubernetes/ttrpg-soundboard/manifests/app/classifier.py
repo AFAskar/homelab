@@ -318,13 +318,21 @@ def scan_library(audio_root: Path) -> list[dict[str, Any]]:
         raise err
 
     for dirpath, dirnames, filenames in os.walk(root_str, onerror=_on_walk_error):
-        # Skip hidden dirs and soundboard code dir if colocated
-        dirnames[:] = [d for d in sorted(dirnames) if not d.startswith(".") and d != "soundboard"]
+        # Skip hidden dirs, symlinked dirs, and soundboard code dir if colocated
+        dirnames[:] = [
+            d
+            for d in sorted(dirnames)
+            if not d.startswith(".")
+            and d != "soundboard"
+            and not os.path.islink(os.path.join(dirpath, d))
+        ]
         for fname in sorted(filenames):
             ext = os.path.splitext(fname)[1].lower()
             if ext not in AUDIO_EXTS:
                 continue
             full = os.path.join(dirpath, fname)
+            if os.path.islink(full):
+                continue
             rel = os.path.relpath(full, root_str).replace("\\", "/")
             parts = tuple(rel.split("/"))
             vendor = parts[1] if len(parts) > 1 else "Unknown"

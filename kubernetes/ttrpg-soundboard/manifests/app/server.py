@@ -8,11 +8,13 @@ Runs identically:
 
 from __future__ import annotations
 
+import errno
 import json
 import mimetypes
 import os
 import re
 import signal
+import stat
 import sys
 import threading
 import time
@@ -21,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from classifier import scan_library
+from classifier import AUDIO_EXTS, scan_library
 
 APP_DIR = Path(__file__).resolve().parent
 INDEX_HTML = APP_DIR / "index.html"
@@ -93,12 +95,21 @@ STATE: LibraryState | None = None
 
 
 def safe_audio_path(rel_path: str) -> Path | None:
-    if "\x00" in rel_path or rel_path.startswith("/") or "\\" in rel_path:
+    if not rel_path or "\x00" in rel_path or rel_path.startswith("/") or "\\" in rel_path:
         return None
-    candidate = (AUDIO_ROOT / rel_path).resolve()
+    curr = AUDIO_ROOT
+    for part in Path(rel_path).parts:
+        if part in ("", ".", ".."):
+            return None
+        curr = curr / part
+        if curr.is_symlink():
+            return None
+    candidate = curr.resolve()
     try:
         candidate.relative_to(AUDIO_ROOT)
     except ValueError:
+        return None
+    if candidate.suffix.lower() not in AUDIO_EXTS:
         return None
     if not candidate.is_file():
         return None
@@ -223,73 +234,94 @@ class SoundboardHandler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
 
-        st = file_path.stat()
-        file_size = st.st_size
-        etag = f'"{st.st_mtime_ns:x}-{file_size:x}"'
-        ctype, _ = mimetypes.guess_type(str(file_path))
-        if not ctype:
-            ctype = "application/octet-stream"
-
-        range_hdr = self.headers.get("Range")
-        if not range_hdr and self.headers.get("If-None-Match") == etag:
-            self.send_response(HTTPStatus.NOT_MODIFIED)
-            self.send_header("ETag", etag)
-            self.send_header("Cache-Control", "private, max-age=3600, must-revalidate")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
+        try:
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(file_path, flags)
+        except FileNotFoundError:
+            self.send_error(HTTPStatus.NOT_FOUND)
             return
-
-        start = 0
-        end = file_size - 1
-        status = HTTPStatus.OK
-
-        if range_hdr:
-            m = RANGE_RE.match(range_hdr.strip())
-            if not m:
-                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
-                self.send_header("Content-Range", f"bytes */{file_size}")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            s_str, e_str = m.groups()
-            if s_str == "" and e_str == "":
-                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
-                self.send_header("Content-Range", f"bytes */{file_size}")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            if s_str == "":
-                suffix = int(e_str)
-                start = max(0, file_size - suffix)
+        except OSError as exc:
+            if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.EISDIR, errno.ELOOP):
+                self.send_error(HTTPStatus.NOT_FOUND)
             else:
-                start = int(s_str)
-                if e_str != "":
-                    end = min(file_size - 1, int(e_str))
-            if start >= file_size or start > end:
-                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
-                self.send_header("Content-Range", f"bytes */{file_size}")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            status = HTTPStatus.PARTIAL_CONTENT
-
-        length = end - start + 1
-        self.send_response(status)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Content-Length", str(length))
-        self.send_header("ETag", etag)
-        self.send_header("Cache-Control", "private, max-age=3600, must-revalidate")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        if status == HTTPStatus.PARTIAL_CONTENT:
-            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
-        self.end_headers()
-
-        if head_only:
+                self.send_error(HTTPStatus.SERVICE_UNAVAILABLE)
             return
 
         try:
-            with file_path.open("rb") as f:
+            with os.fdopen(fd, "rb") as f:
+                try:
+                    st = os.fstat(f.fileno())
+                except OSError:
+                    self.send_error(HTTPStatus.SERVICE_UNAVAILABLE)
+                    return
+                if not stat.S_ISREG(st.st_mode):
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+
+                file_size = st.st_size
+                etag = f'"{st.st_mtime_ns:x}-{file_size:x}"'
+                ctype, _ = mimetypes.guess_type(str(file_path))
+                if not ctype:
+                    ctype = "application/octet-stream"
+
+                range_hdr = self.headers.get("Range")
+                if not range_hdr and self.headers.get("If-None-Match") == etag:
+                    self.send_response(HTTPStatus.NOT_MODIFIED)
+                    self.send_header("ETag", etag)
+                    self.send_header("Cache-Control", "private, max-age=3600, must-revalidate")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    return
+
+                start = 0
+                end = file_size - 1
+                status = HTTPStatus.OK
+
+                if range_hdr:
+                    m = RANGE_RE.match(range_hdr.strip())
+                    if not m:
+                        self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        self.send_header("Content-Range", f"bytes */{file_size}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    s_str, e_str = m.groups()
+                    if s_str == "" and e_str == "":
+                        self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        self.send_header("Content-Range", f"bytes */{file_size}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    if s_str == "":
+                        suffix = int(e_str)
+                        start = max(0, file_size - suffix)
+                    else:
+                        start = int(s_str)
+                        if e_str != "":
+                            end = min(file_size - 1, int(e_str))
+                    if start >= file_size or start > end:
+                        self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        self.send_header("Content-Range", f"bytes */{file_size}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    status = HTTPStatus.PARTIAL_CONTENT
+
+                length = end - start + 1
+                self.send_response(status)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(length))
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "private, max-age=3600, must-revalidate")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if status == HTTPStatus.PARTIAL_CONTENT:
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+                self.end_headers()
+
+                if head_only:
+                    return
+
                 f.seek(start)
                 remaining = length
                 chunk_size = 65536
