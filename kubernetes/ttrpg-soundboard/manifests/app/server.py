@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Zero-dependency TTRPG Layered Web Soundboard HTTP server.
+
+Runs identically:
+- Locally on a laptop (offline travel): python3 server.py
+- In Kubernetes (k3s): AUDIO_ROOT=/audio PORT=8080 HOST=0.0.0.0 python3 /app/server.py
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import re
+import signal
+import sys
+import threading
+import time
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from classifier import scan_library
+
+APP_DIR = Path(__file__).resolve().parent
+INDEX_HTML = APP_DIR / "index.html"
+
+AUDIO_ROOT = Path(os.environ.get("AUDIO_ROOT", str(APP_DIR.parent))).resolve()
+HOST = os.environ.get("HOST", "127.0.0.1")
+PORT = int(os.environ.get("PORT", "8787"))
+
+# Register opus explicitly (not always in minimal alpine /etc/mime.types)
+mimetypes.add_type("audio/ogg; codecs=opus", ".opus")
+mimetypes.add_type("audio/mpeg", ".mp3")
+mimetypes.add_type("audio/flac", ".flac")
+mimetypes.add_type("audio/wav", ".wav")
+mimetypes.add_type("audio/ogg", ".ogg")
+mimetypes.add_type("audio/mp4", ".m4a")
+
+RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+class LibraryState:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._lock = threading.RLock()
+        self.tracks: list[dict] = []
+        self.by_id: dict[int, dict] = {}
+        self.scanned_at: float = 0.0
+        self.scan_ms: int = 0
+        self.rescan()
+
+    def rescan(self) -> dict:
+        t0 = time.monotonic()
+        tracks = scan_library(self.root)
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        by_id = {t["id"]: t for t in tracks}
+        with self._lock:
+            self.tracks = tracks
+            self.by_id = by_id
+            self.scanned_at = time.time()
+            self.scan_ms = elapsed_ms
+        return {"count": len(tracks), "scan_ms": elapsed_ms}
+
+    def snapshot(self) -> tuple[list[dict], float, int]:
+        with self._lock:
+            return self.tracks, self.scanned_at, self.scan_ms
+
+    def get_track(self, track_id: int) -> dict | None:
+        with self._lock:
+            return self.by_id.get(track_id)
+
+
+STATE: LibraryState | None = None
+
+
+def safe_audio_path(rel_path: str) -> Path | None:
+    if "\x00" in rel_path or rel_path.startswith("/") or "\\" in rel_path:
+        return None
+    candidate = (AUDIO_ROOT / rel_path).resolve()
+    try:
+        candidate.relative_to(AUDIO_ROOT)
+    except ValueError:
+        return None
+    if not candidate.is_file():
+        return None
+    return candidate
+
+
+class SoundboardHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt: str, *args) -> None:  # noqa: A002
+        if os.environ.get("ACCESS_LOG", "0") == "1":
+            super().log_message(fmt, *args)
+
+    def _send_json(self, payload: object, status: int = 200) -> None:
+        raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _send_bytes(self, raw: bytes, content_type: str, status: int = 200, cache: str = "no-cache") -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_HEAD(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path == "/healthz":
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            return
+        if parsed.path.startswith("/audio/"):
+            self._serve_audio(parsed.path[len("/audio/"):], head_only=True)
+            return
+        self.send_error(HTTPStatus.NOT_FOUND)
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/rescan":
+            assert STATE is not None
+            info = STATE.rescan()
+            self._send_json(info)
+            return
+        self.send_error(HTTPStatus.NOT_FOUND)
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/healthz":
+            self._send_bytes(b"ok", "text/plain; charset=utf-8", cache="no-store")
+            return
+
+        if path == "/" or path == "/index.html":
+            raw = INDEX_HTML.read_bytes()
+            self._send_bytes(raw, "text/html; charset=utf-8", cache="no-cache")
+            return
+
+        if path == "/api/catalog":
+            assert STATE is not None
+            tracks, scanned_at, scan_ms = STATE.snapshot()
+            qs = parse_qs(parsed.query)
+            tier = qs.get("tier", ["all"])[0]
+            if tier == "core":
+                out = [t for t in tracks if t["tier"] == "core"]
+            elif tier == "table":
+                out = [t for t in tracks if t["tier"] in ("core", "alt")]
+            else:
+                out = tracks
+            self._send_json({
+                "total": len(tracks),
+                "returned": len(out),
+                "scanned_at": scanned_at,
+                "scan_ms": scan_ms,
+                "tracks": out,
+            })
+            return
+
+        if path.startswith("/audio/"):
+            self._serve_audio(path[len("/audio/"):], head_only=False)
+            return
+
+        self.send_error(HTTPStatus.NOT_FOUND)
+
+    def _serve_audio(self, raw_subpath: str, head_only: bool) -> None:
+        assert STATE is not None
+        decoded = unquote(raw_subpath)
+        file_path: Path | None = None
+
+        # Support /audio/id/<int> or /audio/<rel_path>
+        if decoded.startswith("id/"):
+            try:
+                tid = int(decoded[3:])
+            except ValueError:
+                self.send_error(HTTPStatus.BAD_REQUEST)
+                return
+            rec = STATE.get_track(tid)
+            if rec is None:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            file_path = safe_audio_path(rec["path"])
+        else:
+            file_path = safe_audio_path(decoded)
+
+        if file_path is None:
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+
+        file_size = file_path.stat().st_size
+        ctype, _ = mimetypes.guess_type(str(file_path))
+        if not ctype:
+            ctype = "application/octet-stream"
+
+        range_hdr = self.headers.get("Range")
+        start = 0
+        end = file_size - 1
+        status = HTTPStatus.OK
+
+        if range_hdr:
+            m = RANGE_RE.match(range_hdr.strip())
+            if not m:
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            s_str, e_str = m.groups()
+            if s_str == "" and e_str == "":
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if s_str == "":
+                suffix = int(e_str)
+                start = max(0, file_size - suffix)
+            else:
+                start = int(s_str)
+                if e_str != "":
+                    end = min(file_size - 1, int(e_str))
+            if start >= file_size or start > end:
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            status = HTTPStatus.PARTIAL_CONTENT
+
+        length = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", "public, max-age=86400")
+        if status == HTTPStatus.PARTIAL_CONTENT:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+        self.end_headers()
+
+        if head_only:
+            return
+
+        try:
+            with file_path.open("rb") as f:
+                f.seek(start)
+                remaining = length
+                chunk_size = 65536
+                while remaining > 0:
+                    data = f.read(min(chunk_size, remaining))
+                    if not data:
+                        break
+                    self.wfile.write(data)
+                    remaining -= len(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+def main() -> None:
+    global STATE
+    if not AUDIO_ROOT.is_dir():
+        print(f"ERROR: AUDIO_ROOT does not exist or is not a directory: {AUDIO_ROOT}", file=sys.stderr)
+        sys.exit(1)
+
+    STATE = LibraryState(AUDIO_ROOT)
+    tracks, _, scan_ms = STATE.snapshot()
+    print(f"TTRPG Soundboard indexed {len(tracks):,} tracks from {AUDIO_ROOT} in {scan_ms}ms", flush=True)
+
+    server = ThreadingHTTPServer((HOST, PORT), SoundboardHandler)
+    server.daemon_threads = True
+
+    def _shutdown(signum, _frame) -> None:
+        print(f"Received signal {signum}, shutting down...", flush=True)
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _shutdown)
+    signal.signal(signal.SIGINT, _shutdown)
+
+    print(f"Listening on http://{HOST}:{PORT}", flush=True)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
