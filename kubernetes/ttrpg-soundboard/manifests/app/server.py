@@ -183,7 +183,46 @@ class SoundboardHandler(BaseHTTPRequestHandler):
             return
         self.send_error(HTTPStatus.NOT_FOUND)
 
+    def _drain_small_body(self, max_bytes: int = 4096) -> bool:
+        """Consume a small Content-Length body to keep HTTP/1.1 keep-alive framed.
+
+        Returns False after sending an error and closing the connection if the
+        request uses Transfer-Encoding, an invalid Content-Length, or exceeds max_bytes.
+        """
+        if self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
+            self.send_error(HTTPStatus.BAD_REQUEST, "Transfer-Encoding not supported")
+            return False
+        cl_hdr = self.headers.get("Content-Length")
+        if cl_hdr is None:
+            return True
+        try:
+            cl = int(cl_hdr.strip())
+        except ValueError:
+            self.close_connection = True
+            self.send_error(HTTPStatus.BAD_REQUEST, "Invalid Content-Length")
+            return False
+        if cl < 0:
+            self.close_connection = True
+            self.send_error(HTTPStatus.BAD_REQUEST, "Invalid Content-Length")
+            return False
+        if cl > max_bytes:
+            self.close_connection = True
+            self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            return False
+        remaining = cl
+        while remaining > 0:
+            chunk = self.rfile.read(remaining)
+            if not chunk:
+                self.close_connection = True
+                self.send_error(HTTPStatus.BAD_REQUEST, "Incomplete request body")
+                return False
+            remaining -= len(chunk)
+        return True
+
     def do_POST(self) -> None:
+        if not self._drain_small_body():
+            return
         parsed = urlparse(self.path)
         if parsed.path == "/api/rescan":
             assert STATE is not None
