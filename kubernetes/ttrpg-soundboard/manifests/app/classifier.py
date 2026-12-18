@@ -2,12 +2,89 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
+import json
 import os
 import re
 import stat
 from pathlib import Path
 from typing import Any
+
+_AUDIO_TAGS_CACHE: dict[str, list[Any]] | None = None
+_LAYER_DECODE = {"m": "music", "a": "ambience", "s": "sfx"}
+
+SANDBOX_LABELS: dict[str, str] = {
+    "battle_skirmish": "Skirmish",
+    "battle_orchestral_boss": "Orchestral Boss",
+    "battle_choir_epic": "Choir / God Boss",
+    "battle_gothic_boss": "Gothic Boss",
+    "battle_electronic": "Electronic / Constructs",
+    "battle_rock_metal": "Rock / Metal",
+    "mood_tavern": "Tavern",
+    "mood_overland_travel": "Overland & Village",
+    "mood_east_asian": "East Asian",
+    "mood_court_intrigue": "Royal Court Intrigue",
+    "mood_mystery_spy": "Spy / Political Intrigue",
+    "mood_speakeasy_swing": "Speakeasy (Big Band)",
+    "mood_noir_sultry": "Brothel / Noir Lounge",
+    "mood_feywild_arcane": "Feywild / Arcane Shop",
+    "mood_calm_library": "Arcane Library / Rest",
+    "mood_mechanus_synth": "Mechanus / Sci-Fi Synth",
+    "mood_underdark_dungeon": "Underdark / Dungeon",
+    "mood_gothic_sinister": "Gothic / Shadowfell",
+    "mood_hell_horror": "Nine Hells / Cosmic Horror",
+    "env_tavern": "Env: Tavern",
+    "env_town_eu": "Env: Town (EU)",
+    "env_town_me": "Env: Town (ME / Bazaar)",
+    "env_town_asia": "Env: Town (Asia)",
+    "env_desert": "Env: Desert",
+    "env_forest": "Env: Forest",
+    "env_campfire": "Env: Campfire & Hearth",
+    "env_dungeon_cave": "Env: Dungeon / Cave",
+    "env_sea_ship": "Env: Sea / Ship",
+    "env_eerie_horror": "Env: Eerie / Horror",
+    "wx_rain": "Weather: Rain",
+    "wx_thunder_lightning": "Weather: Thunder & Lightning",
+    "wx_snow_blizzard": "Weather: Snow / Blizzard",
+    "wx_wind_storm": "Weather: Wind / Sandstorm / Storm",
+    "sfx_combat_melee": "SFX: Combat Melee",
+    "sfx_magic_spell": "SFX: Magic & Spells",
+    "sfx_scare_intimidation": "SFX: Intimidation & Scares",
+    "off_chiptune": "Off: Chiptune",
+    "off_pop_hiphop_funk": "Off: Pop / Hip-Hop / Funk",
+}
+
+
+def _load_audio_tags() -> dict[str, list[Any]]:
+    global _AUDIO_TAGS_CACHE
+    if _AUDIO_TAGS_CACHE is not None:
+        return _AUDIO_TAGS_CACHE
+    here = Path(__file__).resolve().parent
+    gz = here / "audio_tags.json.gz"
+    raw_json = here / "audio_tags.json"
+    try:
+        if gz.is_file():
+            with gzip.open(gz, "rt", encoding="utf-8") as f:
+                _AUDIO_TAGS_CACHE = json.load(f)
+        elif raw_json.is_file():
+            with raw_json.open("r", encoding="utf-8") as f:
+                _AUDIO_TAGS_CACHE = json.load(f)
+        else:
+            _AUDIO_TAGS_CACHE = {}
+    except Exception:
+        _AUDIO_TAGS_CACHE = {}
+    return _AUDIO_TAGS_CACHE
+
+
+def _setting_for_sandbox_cat(cat: str) -> str:
+    if cat.startswith("off_"):
+        return "off_genre"
+    if cat in ("mood_noir_sultry", "mood_speakeasy_swing", "mood_mystery_spy", "mood_hell_horror", "mood_gothic_sinister", "battle_gothic_boss"):
+        return "noir_coc"
+    if cat.startswith(("env_", "wx_", "sfx_")) or cat in ("battle_electronic", "battle_rock_metal", "mood_mechanus_synth"):
+        return "universal"
+    return "fantasy"
 
 AUDIO_EXTS = {".opus", ".mp3", ".flac", ".wav", ".ogg", ".m4a"}
 
@@ -327,6 +404,7 @@ def scan_library(audio_root: Path) -> list[dict[str, Any]]:
     """Walk audio_root and return classified track records with POSIX rel_path."""
     records: list[dict[str, Any]] = []
     root_str = str(audio_root)
+    audio_tags = _load_audio_tags()
 
     def _on_walk_error(err: OSError) -> None:
         raise err
@@ -391,23 +469,51 @@ def scan_library(audio_root: Path) -> list[dict[str, Any]]:
             else:
                 setting, layer, situation = ("universal", "music", "fantasy_general")
 
-            setting, layer, situation = _refine_by_filename(setting, layer, situation, fname)
             variant = _detect_variant(vendor, parts, stem)
-
-            records.append({
-                "id": _track_id(rel),
-                "path": rel,
-                "vendor": vendor,
-                "pack": pack,
-                "subpack": subpack,
-                "title": stem,
-                "ext": ext.lstrip("."),
-                "setting": setting,
-                "layer": layer,
-                "situation": situation,
-                "situation_label": SITUATION_LABELS.get(situation, situation.replace("_", " ").title()),
-                "variant": variant,
-            })
+            tag_entry = audio_tags.get(rel)
+            if tag_entry is not None:
+                l_code, situation, score, intensity, dur_sec = tag_entry
+                layer = _LAYER_DECODE.get(l_code, "music")
+                setting = _setting_for_sandbox_cat(situation)
+                label = SANDBOX_LABELS.get(situation, SITUATION_LABELS.get(situation, situation.replace("_", " ").title()))
+                records.append({
+                    "id": _track_id(rel),
+                    "path": rel,
+                    "vendor": vendor,
+                    "pack": pack,
+                    "subpack": subpack,
+                    "title": stem,
+                    "ext": ext.lstrip("."),
+                    "setting": setting,
+                    "layer": layer,
+                    "situation": situation,
+                    "situation_label": label,
+                    "variant": variant,
+                    "score": score,
+                    "intensity": intensity,
+                    "duration_sec": dur_sec,
+                    "audio_verified": True,
+                })
+            else:
+                setting, layer, situation = _refine_by_filename(setting, layer, situation, fname)
+                records.append({
+                    "id": _track_id(rel),
+                    "path": rel,
+                    "vendor": vendor,
+                    "pack": pack,
+                    "subpack": subpack,
+                    "title": stem,
+                    "ext": ext.lstrip("."),
+                    "setting": setting,
+                    "layer": layer,
+                    "situation": situation,
+                    "situation_label": SITUATION_LABELS.get(situation, situation.replace("_", " ").title()),
+                    "variant": variant,
+                    "score": 0.0,
+                    "intensity": 0.5,
+                    "duration_sec": 0,
+                    "audio_verified": False,
+                })
 
     loop_keys = set()
     for r in records:
@@ -416,10 +522,16 @@ def scan_library(audio_root: Path) -> list[dict[str, Any]]:
             loop_keys.add((r["vendor"], r["pack"], norm.lower()))
 
     for r in records:
+        if r.get("audio_verified"):
+            r["tier"] = "off_genre" if r["setting"] == "off_genre" else "core"
+            continue
         if r["setting"] == "off_genre":
             r["tier"] = "off_genre"
         elif r["variant"] in ("cut", "preview"):
             r["tier"] = "clutter"
+        elif audio_tags:
+            # When audio_tags index is active, unindexed variants/packs stay in alt
+            r["tier"] = "alt"
         elif r["variant"] in ("intensity", "take_alt", "stem", "timed", "full_nonloop"):
             r["tier"] = "alt"
         else:
