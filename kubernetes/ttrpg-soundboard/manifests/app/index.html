@@ -874,8 +874,17 @@
   async function loadCatalog() {
     const reqId = ++catalogReqId;
     $("libStat").textContent = "Loading catalog…";
-    const res = await fetch("/api/catalog");
-    const data = await res.json();
+    let data;
+    try {
+      const res = await fetch("/api/catalog");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      data = await res.json();
+    } catch {
+      if (reqId === catalogReqId) {
+        $("libStat").textContent = "Failed to load catalog — click Rescan to retry";
+      }
+      return;
+    }
     if (reqId !== catalogReqId) return;
     allTracks = data.tracks || [];
     tracksById = new Map(allTracks.map(t => [t.id, t]));

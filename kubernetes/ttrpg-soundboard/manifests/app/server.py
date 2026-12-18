@@ -300,6 +300,9 @@ class SoundboardHandler(BaseHTTPRequestHandler):
                     ctype = "application/octet-stream"
 
                 range_hdr = self.headers.get("Range")
+                if_range = self.headers.get("If-Range")
+                if range_hdr and if_range and if_range.strip() != etag:
+                    range_hdr = None
                 if not range_hdr and self.headers.get("If-None-Match") == etag:
                     self.send_response(HTTPStatus.NOT_MODIFIED)
                     self.send_header("ETag", etag)
@@ -343,6 +346,19 @@ class SoundboardHandler(BaseHTTPRequestHandler):
                     status = HTTPStatus.PARTIAL_CONTENT
 
                 length = end - start + 1
+                chunk_size = 65536
+                first_chunk = b""
+                if not head_only and length > 0:
+                    try:
+                        f.seek(start)
+                        first_chunk = f.read(min(chunk_size, length))
+                    except OSError:
+                        self.send_error(HTTPStatus.SERVICE_UNAVAILABLE)
+                        return
+                    if not first_chunk:
+                        self.send_error(HTTPStatus.SERVICE_UNAVAILABLE)
+                        return
+
                 self.send_response(status)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Accept-Ranges", "bytes")
@@ -357,9 +373,10 @@ class SoundboardHandler(BaseHTTPRequestHandler):
                 if head_only:
                     return
 
-                f.seek(start)
                 remaining = length
-                chunk_size = 65536
+                if first_chunk:
+                    self.wfile.write(first_chunk)
+                    remaining -= len(first_chunk)
                 while remaining > 0:
                     data = f.read(min(chunk_size, remaining))
                     if not data:

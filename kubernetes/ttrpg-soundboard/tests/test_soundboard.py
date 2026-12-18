@@ -164,6 +164,21 @@ class SoundboardBackendTests(unittest.TestCase):
         self.assertEqual(status, 206)
         self.assertEqual(raw, b"ID3")
         self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
+        etag = headers.get("ETag")
+        self.assertIsNotNone(etag)
+
+        # Matching If-Range returns 206; mismatched If-Range ignores Range and returns full 200
+        status, _, raw = self._request(
+            "GET", "/audio/Combat/B_Battle.mp3", headers={"Range": "bytes=0-2", "If-Range": etag}
+        )
+        self.assertEqual(status, 206)
+        self.assertEqual(raw, b"ID3")
+
+        status, _, raw = self._request(
+            "GET", "/audio/Combat/B_Battle.mp3", headers={"Range": "bytes=0-2", "If-Range": '"stale-etag"'}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(raw), 67)
 
     def test_symlink_to_non_audio_inside_root_is_rejected(self) -> None:
         # Symlink with an audio extension pointing to a non-audio file inside AUDIO_ROOT
