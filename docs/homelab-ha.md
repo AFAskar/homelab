@@ -38,7 +38,11 @@ and `192.168.1.250/32` (including non-owner nodes). After Argo CD and Helm recon
 the Traefik Service, verify HTTP `80` redirect and HTTPS `443` responses using a
 real ingress hostname pinned to `192.168.1.250` (and confirm `8443`/`32443` remain
 blocked) before reconciling AdGuard on POS and the Pi, then repeat the VIP ingress
-checks across both VIP ownership states during a controlled failover.
+checks across both VIP ownership states during a controlled failover. In AdGuard,
+LAN `*.home.internal` resolves to `192.168.1.250` while tailnet `*.home.internal`
+returns both `pos` (`100.114.113.82`) and `optiplex` (`100.77.7.115`), with
+`oci.home.internal` and `pos.home.internal` excluded from the wildcard rules so
+`pos.home.internal` resolves solely to `192.168.1.28`.
 
 ## Prepare or replace the Pi
 
