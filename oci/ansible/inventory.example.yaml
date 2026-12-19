@@ -56,6 +56,10 @@ all:
           ansible_ssh_common_args: "-o HostName=100.77.7.115" # preserve the optiplex SSH alias/identity
           ansible_user: run-barry-run
           ansible_become_method: doas
+        rpi4:
+          ansible_ssh_common_args: "-o HostName=192.168.1.23 -o HostKeyAlias=192.168.1.18"
+          ansible_user: rpi4
+          ansible_become_method: doas
       vars:
         oci_subnet_cidrs: [REPLACE_ACTUAL_OCI_SUBNET_CIDR]
     thor_bootstrap:

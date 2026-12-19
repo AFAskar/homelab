@@ -21,12 +21,15 @@ and application API paths have no route. No prefix stripping is used.
 Pelican's installed rc.2 daemon middleware still validates each node token.
 This restricts service reachability; it does not make a stolen node token safe.
 
-`oci/ansible/callback-firewall.yaml` installs persistent filtering on **both**
-k3s hosts. The IPv4 raw PREROUTING chain admits only Thor's Tailscale source
-on `tailscale0`; everything else to the two local callback ports is dropped.
-Filtering before kube-proxy/ServiceLB DNAT avoids an INPUT-only bypass.
-IPv6 callback ingress is denied. Services start before k3s on systemd/OpenRC.
-The normal HTTPS listener and administrator SSH are unaffected.
+`oci/ansible/callback-firewall.yaml` installs persistent filtering on **all**
+k3s hosts (`pos`, `optiplex`, and `rpi4`). The IPv4 raw PREROUTING chain admits
+only Thor's Tailscale source on `tailscale0`; everything else to the two local
+callback ports (`--dst-type LOCAL`) or the shared VIP (`192.168.1.250/32`) is
+dropped — ensuring non-owner nodes also drop routed VIP callback traffic before
+`kube-proxy` `externalIPs` DNAT. Filtering before kube-proxy/ServiceLB DNAT
+avoids an INPUT-only bypass. IPv6 callback ingress is denied. Services start
+before k3s on systemd/OpenRC. The normal HTTPS listener and administrator SSH
+are unaffected.
 
 ## Rollout and recovery
 

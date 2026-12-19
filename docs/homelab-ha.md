@@ -11,7 +11,7 @@ moves the shared LAN address only while local API and DNS health checks pass.
 | pos | AlmaLinux / amd64 | 192.168.1.28 | `pos`, sudo |
 | optiplex | Alpine / amd64 | 192.168.1.27 | `optiplex`, doas |
 | rpi4 | Alpine / arm64, about 4 GB RAM | 192.168.1.23 | `rpi4`, doas |
-| Shared API/DNS | POS or Pi | 192.168.1.250 | API 6443; DNS TCP/UDP 53 |
+| Shared API/DNS/Ingress | POS or Pi | 192.168.1.250 | API 6443; DNS TCP/UDP 53; LAN Traefik 80/443 |
 
 Use stable node addresses and keep the shared address outside dynamic address
 allocation.
@@ -23,8 +23,22 @@ storage when available. Keep snapshots and the matching server token off-node.
 See [k3s HA](https://docs.k3s.io/datastore/ha-embedded) and
 [backup/restore](https://docs.k3s.io/datastore/backup-restore).
 
-The Pi's infrastructure taint keeps ordinary applications off it. Control-plane
-HA does not replicate local-path PVCs; recover application data separately.
+The Pi's infrastructure taint keeps heavy/ordinary applications off it while
+permitting lightweight utility services that explicitly tolerate
+`homelab.local/infra=true:NoSchedule` (such as Traefik). Control-plane HA does
+not replicate local-path PVCs; recover application data separately.
+
+Traefik runs two replicas spread across eligible nodes (`pos`, `optiplex`, and
+`rpi4`) with a `PodDisruptionBudget` (`minAvailable: 1`) and exposes `192.168.1.250`
+via `service.spec.externalIPs` so `kube-proxy` serves LAN HTTP/HTTPS on whichever
+frontend owns the shared VIP without adding a second keepalived instance. Before
+exposing `192.168.1.250` on the Traefik Service, apply `oci/ansible/callback-firewall.yaml`
+on all three k3s nodes so `8443` and `32443` are dropped on both `--dst-type LOCAL`
+and `192.168.1.250/32` (including non-owner nodes). After Argo CD and Helm reconcile
+the Traefik Service, verify HTTP `80` redirect and HTTPS `443` responses using a
+real ingress hostname pinned to `192.168.1.250` (and confirm `8443`/`32443` remain
+blocked) before reconciling AdGuard on POS and the Pi, then repeat the VIP ingress
+checks across both VIP ownership states during a controlled failover.
 
 ## Prepare or replace the Pi
 

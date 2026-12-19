@@ -4,6 +4,46 @@ metadata:
   name: traefik
 spec:
   valuesContent: |-
+    deployment:
+      replicas: 2
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+    topologySpreadConstraints:
+      - maxSkew: 1
+        minDomains: 2
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        nodeTaintsPolicy: Honor
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: '{{ template "traefik.name" . }}'
+            app.kubernetes.io/instance: '{{ template "traefik.instance-name" . }}'
+        matchLabelKeys:
+          - pod-template-hash
+    # Preserve k3s base tolerations (Helm replaces lists) and allow Traefik on
+    # rpi4 as a lightweight utility/support service alongside pos and optiplex.
+    tolerations:
+      - key: CriticalAddonsOnly
+        operator: Exists
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      - key: homelab.local/infra
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
+    service:
+      spec:
+        # Expose ports 80/443 on the shared keepalived VIP across pos and rpi4
+        # via kube-proxy without duplicating keepalived or ServiceLB. Requires
+        # pelican-callback-firewall on every k3s node so 8443 stays blocked.
+        externalIPs:
+          - 192.168.1.250
     providers:
       kubernetesIngress:
         allowExternalNameServices: true
