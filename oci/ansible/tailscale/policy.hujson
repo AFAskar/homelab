@@ -49,7 +49,8 @@
       ],
       "ip": [
         "tcp:22",
-        "tcp:3389"
+        "tcp:3389",
+        "tcp:8096"
       ]
     },
     {
@@ -204,6 +205,7 @@
         "pos:6443",
         "pos:3000",
         "admin-freyr:3389",
+        "admin-freyr:8096",
         "wings-04-private:22",
         "wings-04-private:8080",
         "wings-04-private:2022",
@@ -303,6 +305,7 @@
       "src": "other-member-desktop",
       "proto": "tcp",
       "deny": [
+        "admin-freyr:8096",
         "pos:22",
         "pos:443",
         "thor:22",
@@ -317,6 +320,7 @@
       "src": "other-member-laptop",
       "proto": "tcp",
       "deny": [
+        "admin-freyr:8096",
         "pos:22",
         "pos:443",
         "thor:22",
@@ -330,6 +334,7 @@
       "src": "owner-phone",
       "proto": "tcp",
       "deny": [
+        "admin-freyr:8096",
         "pos:22",
         "pos:6443",
         "pos:3000",
@@ -368,6 +373,7 @@
         "pos:5353"
       ],
       "deny": [
+        "admin-freyr:8096",
         "wings-04-private:8080",
         "10.10.10.20:3389"
       ]
