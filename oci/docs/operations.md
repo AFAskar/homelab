@@ -11,7 +11,7 @@ The policy source is `ansible/tailscale/policy.hujson`. Maintain the following s
 | Source | Destination | Permitted traffic |
 |---|---|---|
 | azoz-laptop + freyr | pos, optiplex, Thor/router | OpenSSH TCP/22 |
-| azoz-laptop | freyr | SSH TCP/22 and RDP TCP/3389 |
+| azoz-laptop | freyr | SSH TCP/22, RDP TCP/3389 and HTTP TCP/8096 |
 | Both admin clients | pos/optiplex tailnet and known LAN addresses | HTTP/HTTPS TCP/80,443 |
 | Owner iPhone (100.88.31.107) | pos/optiplex tailnet addresses | HTTP/HTTPS TCP/80,443 |
 | Owner iPhone | Wings subnet | HTTPS Wings browser console and API endpoints TCP/8080 |
