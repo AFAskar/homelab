@@ -71,12 +71,12 @@ def sync_media_files(media_cache: Path, repo_media: Path, max_media_bytes: int) 
             if not src.is_file():
                 continue
             size = src.stat().st_size
-            if size > max_media_bytes:
+            if size >= max_media_bytes:
                 skipped.append(
                     {
                         "fileName": src.name,
                         "sizeBytes": size,
-                        "reason": f"exceeds {max_media_bytes} byte Git limit",
+                        "reason": f"must be < {max_media_bytes} byte Git limit",
                     }
                 )
                 continue
@@ -131,7 +131,7 @@ def format_media_link(url: str, label: str, md_path: Path, repo_media: Path, kep
         if Path(basename).suffix.lower() in IMAGE_EXTENSIONS:
             return f"![{label}]({encoded})"
         return f"[{label}]({encoded})"
-    return f"`{label}` *(media skipped: exceeded {max_media_mb} MiB Git limit)*"
+    return f"`{label}` *(media skipped: >= {max_media_mb} MiB Git limit)*"
 
 
 def render_channel_markdown(data: dict[str, Any], md_path: Path, repo_media: Path, kept_media: set[str], max_media_mb: int) -> str:
@@ -313,7 +313,7 @@ def render_all(repo_dir: Path, json_files: list[Path], kept_media: set[str], ski
     if skipped_media:
         readme_lines.extend(
             [
-                f"> Note: {len(skipped_media)} media file(s) exceeded the {max_media_mb} MiB Git size limit and are listed in `media/SKIPPED_LARGE_FILES.json`.",
+                f"> Note: {len(skipped_media)} media file(s) were >= {max_media_mb} MiB and are listed in `media/SKIPPED_LARGE_FILES.json`.",
                 "",
             ]
         )
@@ -340,7 +340,7 @@ def main() -> None:
     parser.add_argument("--staging-json", type=Path, required=True)
     parser.add_argument("--media-cache", type=Path, required=True)
     parser.add_argument("--repo-dir", type=Path, required=True)
-    parser.add_argument("--max-media-mb", type=int, default=25)
+    parser.add_argument("--max-media-mb", type=int, default=50)
     args = parser.parse_args()
 
     max_media_bytes = args.max_media_mb * 1024 * 1024

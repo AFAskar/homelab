@@ -70,7 +70,7 @@ docker run --rm \
   --utc \
   -o "/out/json/%T/%C [%c].json"
 
-echo "Syncing JSON, media (<= ${MAX_MEDIA_MB} MiB), and rendering Markdown..."
+echo "Syncing JSON, media (< ${MAX_MEDIA_MB} MiB), and rendering Markdown..."
 python3 /usr/local/bin/discord-json-to-md.py \
   --staging-json "${STAGING_DIR}/json" \
   --media-cache "${MEDIA_CACHE_DIR}" \

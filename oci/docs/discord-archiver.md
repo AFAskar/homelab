@@ -5,7 +5,7 @@ The `discord_archiver` Ansible role configures a daily systemd timer on the OCI 
 ## Architecture
 
 - **Exporter:** `tyrrrz/discordchatexporter:2.48` (multi-arch `linux/arm64` + `linux/amd64`) running `exportguild --include-threads All --media --reuse-media --utc -f Json`.
-- **Markdown renderer:** `/usr/local/bin/discord-json-to-md.py` syncs changed JSON exports (ignoring `exportedAt` churn), filters media attachments above `discord_archiver_max_media_mb` (default `25` MiB) into `media/SKIPPED_LARGE_FILES.json`, renders Obsidian-friendly Markdown under `markdown/`, and builds a top-level `README.md` index.
+- **Markdown renderer:** `/usr/local/bin/discord-json-to-md.py` syncs changed JSON exports (ignoring `exportedAt` churn), filters media attachments at or above `discord_archiver_max_media_mb` (default `50` MiB, keeping files strictly `< 50` MiB) into `media/SKIPPED_LARGE_FILES.json`, renders Obsidian-friendly Markdown under `markdown/`, and builds a top-level `README.md` index.
 - **Git authentication:** Repo-scoped SSH deploy key with write access (`/etc/discord-archiver/deploy_key`) and pinned GitHub SSH host keys (`/etc/discord-archiver/known_hosts`).
 - **Schedule:** `discord-archiver.timer` runs daily at `03:00 UTC` (with up to `15m` randomized delay and `Persistent=true`).
 - **Secrets & recovery:** Encrypted in Git with SOPS at `oci/ansible/discord_archiver/archive.secret.sops.yaml` under `stringData`.
