@@ -1,0 +1,130 @@
+- name: Resolve secret values from decrypted SOPS bundle or extra-vars
+  ansible.builtin.set_fact:
+    discord_archiver_token_resolved: "{{ discord_archiver_token | default(stringData.discord_token | default('')) }}"
+    discord_archiver_guild_id_resolved: "{{ discord_archiver_guild_id | default(stringData.discord_guild_id | default('')) }}"
+    discord_archiver_repo_url_resolved: "{{ discord_archiver_repo_url | default(stringData.archive_repo_url | default('')) }}"
+    discord_archiver_deploy_key_resolved: "{{ discord_archiver_deploy_key | default(stringData.deploy_key | default('')) }}"
+  no_log: true
+
+- name: Validate host OS and required archiver secrets
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.architecture in ['x86_64', 'aarch64']
+      - discord_archiver_token_resolved | length > 0
+      - discord_archiver_guild_id_resolved | string | length > 0
+      - discord_archiver_repo_url_resolved | length > 0
+      - discord_archiver_deploy_key_resolved | length > 0
+    fail_msg: >-
+      Ubuntu host and decrypted archiver secrets (discord_token, discord_guild_id,
+      archive_repo_url, deploy_key) are required.
+  no_log: true
+
+- name: Ensure runtime dependencies are installed
+  ansible.builtin.apt:
+    name:
+      - git
+      - openssh-client
+      - python3
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Verify Docker CLI is available
+  ansible.builtin.command: docker --version
+  changed_when: false
+
+- name: Create archiver configuration directory
+  ansible.builtin.file:
+    path: "{{ discord_archiver_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Create archiver state directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - "{{ discord_archiver_state_dir }}"
+    - "{{ discord_archiver_state_dir }}/media-cache"
+    - "{{ discord_archiver_state_dir }}/staging"
+
+- name: Install archiver environment file
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ discord_archiver_config_dir }}/env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Install repository-scoped SSH deploy key
+  ansible.builtin.copy:
+    content: "{{ discord_archiver_deploy_key_resolved.rstrip() }}\n"
+    dest: "{{ discord_archiver_config_dir }}/deploy_key"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Install pinned GitHub SSH known_hosts
+  ansible.builtin.template:
+    src: known_hosts.j2
+    dest: "{{ discord_archiver_config_dir }}/known_hosts"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install JSON-to-Markdown renderer and sync helper
+  ansible.builtin.copy:
+    src: discord-json-to-md.py
+    dest: /usr/local/bin/discord-json-to-md.py
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install archiver runner script
+  ansible.builtin.template:
+    src: discord-archive-run.sh.j2
+    dest: /usr/local/bin/discord-archive-run.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Pull DiscordChatExporter container image
+  ansible.builtin.command: "docker pull {{ discord_archiver_image }}"
+  register: discord_archiver_pull
+  changed_when: "'Downloaded newer image' in discord_archiver_pull.stdout or 'Pull complete' in discord_archiver_pull.stdout"
+
+- name: Install systemd service unit
+  ansible.builtin.template:
+    src: discord-archiver.service.j2
+    dest: /etc/systemd/system/discord-archiver.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd daemon
+
+- name: Install systemd timer unit
+  ansible.builtin.template:
+    src: discord-archiver.timer.j2
+    dest: /etc/systemd/system/discord-archiver.timer
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd daemon
+
+- name: Flush handlers before enabling timer
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start daily archiver timer
+  ansible.builtin.systemd_service:
+    name: discord-archiver.timer
+    enabled: true
+    state: started
+    daemon_reload: true
