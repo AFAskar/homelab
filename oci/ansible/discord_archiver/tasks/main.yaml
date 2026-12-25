@@ -81,8 +81,8 @@
     mode: "0644"
 
 - name: Install JSON-to-Markdown renderer and sync helper
-  ansible.builtin.template:
-    src: discord-json-to-md.py.j2
+  ansible.builtin.copy:
+    src: discord-json-to-md.py
     dest: /usr/local/bin/discord-json-to-md.py
     owner: root
     group: root
