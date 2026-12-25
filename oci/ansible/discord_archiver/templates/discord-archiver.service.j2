@@ -1,0 +1,16 @@
+[Unit]
+Description=Scheduled Discord-to-Git Archiver
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile={{ discord_archiver_config_dir }}/env
+ExecStart=/usr/local/bin/discord-archive-run.sh
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=3600

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily timer for Discord-to-Git Archiver
+
+[Timer]
+OnCalendar={{ discord_archiver_schedule }}
+RandomizedDelaySec={{ discord_archiver_randomized_delay }}
+Persistent=true
+Unit=discord-archiver.service
+
+[Install]
+WantedBy=timers.target

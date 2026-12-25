@@ -1,0 +1,5 @@
+- name: Configure scheduled Discord-to-Git archiver on OCI host
+  hosts: "{{ discord_archiver_hosts | default('discord_archiver') }}"
+  become: true
+  roles:
+    - discord_archiver
