@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import shutil
+import sys
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -25,10 +26,16 @@ def load_json_without_exported_at(path: Path) -> Any:
 
 
 def sync_json_files(staging_json: Path, repo_json: Path) -> list[Path]:
+    staged_files = sorted(staging_json.rglob("*.json"))
+    if not staged_files:
+        raise RuntimeError(
+            f"Refusing to sync empty export: no JSON files found under {staging_json}"
+        )
+
     repo_json.mkdir(parents=True, exist_ok=True)
     staged_rel_paths: set[Path] = set()
 
-    for src in sorted(staging_json.rglob("*.json")):
+    for src in staged_files:
         rel = src.relative_to(staging_json)
         staged_rel_paths.add(rel)
         dst = repo_json / rel
@@ -107,6 +114,10 @@ def yaml_escape(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def md_table_cell(value: str) -> str:
+    return " ".join(value.splitlines()).replace("|", r"\|").strip()
+
+
 def format_media_link(url: str, label: str, md_path: Path, repo_media: Path, kept_media: set[str], max_media_mb: int) -> str:
     if not url:
         return label
@@ -152,7 +163,9 @@ def render_channel_markdown(data: dict[str, Any], md_path: Path, repo_media: Pat
     ]
 
     if topic:
-        lines.extend([f"> {topic}", ""])
+        for topic_line in topic.splitlines():
+            lines.append(f"> {topic_line}")
+        lines.append("")
 
     if not messages:
         lines.append("*No messages in this channel.*")
@@ -217,7 +230,10 @@ def render_channel_markdown(data: dict[str, Any], md_path: Path, repo_media: Pat
                     fname = str(field.get("name") or "").strip()
                     fval = str(field.get("value") or "").strip()
                     if fname or fval:
-                        lines.append(f"> - **{fname}**: {fval}")
+                        fval_lines = fval.splitlines() or [""]
+                        lines.append(f"> - **{fname}**: {fval_lines[0]}")
+                        for cont_line in fval_lines[1:]:
+                            lines.append(f">   {cont_line}")
 
         stickers = msg.get("stickers") or []
         if stickers:
@@ -309,8 +325,10 @@ def render_all(repo_dir: Path, json_files: list[Path], kept_media: set[str], ski
         for entry in sorted(index_by_category[category], key=lambda e: e["name"].lower()):
             md_link = urllib.parse.quote(entry["md_rel"], safe="/")
             json_link = urllib.parse.quote(entry["json_rel"], safe="/")
+            name_cell = md_table_cell(entry["name"])
+            type_cell = md_table_cell(entry["type"])
             readme_lines.append(
-                f"| {entry['name']} | {entry['type']} | {entry['messages']} | [Markdown]({md_link}) | [JSON]({json_link}) |"
+                f"| {name_cell} | {type_cell} | {entry['messages']} | [Markdown]({md_link}) | [JSON]({json_link}) |"
             )
         readme_lines.append("")
 
@@ -326,7 +344,11 @@ def main() -> None:
     args = parser.parse_args()
 
     max_media_bytes = args.max_media_mb * 1024 * 1024
-    json_files = sync_json_files(args.staging_json, args.repo_dir / "json")
+    try:
+        json_files = sync_json_files(args.staging_json, args.repo_dir / "json")
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
     kept_media, skipped_media = sync_media_files(args.media_cache, args.repo_dir / "media", max_media_bytes)
     render_all(args.repo_dir, json_files, kept_media, skipped_media, args.max_media_mb)
 

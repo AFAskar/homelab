@@ -16,9 +16,13 @@ Decrypt the SOPS secret bundle at deploy time and pass it to the playbook:
 
 ```bash
 cd oci/ansible
+umask 077
+tmp_secrets="$(mktemp)"
+trap 'rm -f "$tmp_secrets"' EXIT
+sops -d discord_archiver/archive.secret.sops.yaml > "$tmp_secrets"
 ansible-playbook -i thor, -u ubuntu discord-archiver.yaml \
   -e discord_archiver_hosts=thor \
-  -e "@<(sops -d discord_archiver/archive.secret.sops.yaml)"
+  -e "@${tmp_secrets}"
 ```
 
 ## Operations
