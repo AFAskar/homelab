@@ -3,7 +3,7 @@ discord_archiver_config_dir: /etc/discord-archiver
 discord_archiver_state_dir: /var/lib/discord-archiver
 discord_archiver_schedule: "*-*-* 03:00:00 UTC"
 discord_archiver_randomized_delay: 15m
-discord_archiver_max_media_mb: 25
+discord_archiver_max_media_mb: 50
 discord_archiver_git_branch: main
 discord_archiver_git_author_name: Discord Archiver
 discord_archiver_git_author_email: discord-archiver@localhost
