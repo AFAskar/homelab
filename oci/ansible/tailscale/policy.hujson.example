@@ -1,0 +1,425 @@
+{
+  "groups": {
+    "group:homelab-owner": [
+      "owner@example.invalid"
+    ]
+  },
+  "hosts": {
+    "admin-workstation": "100.64.0.10",
+    "admin-nas": "100.64.0.11",
+    "pos": "100.64.0.20",
+    "optiplex": "100.64.0.21",
+    "thor": "100.64.0.30",
+    "pos-lan": "192.168.1.28",
+    "optiplex-lan": "192.168.1.27",
+    "wings-04-private": "10.10.50.10",
+    "oci-wings-subnet": "10.10.50.0/24",
+    "oci-windows-subnet": "10.10.10.0/24",
+    "member-desktop": "100.64.0.40",
+    "member-laptop": "100.64.0.41",
+    "owner-phone": "100.64.0.50",
+    "legacy-router": "100.64.0.60",
+    "lab-host": "10.10.50.146"
+  },
+  "acls": [],
+  "grants": [
+    {
+      "src": [
+        "admin-workstation",
+        "admin-nas"
+      ],
+      "dst": [
+        "pos",
+        "optiplex",
+        "thor",
+        "tag:oci-router",
+        "pos-lan",
+        "optiplex-lan"
+      ],
+      "ip": [
+        "tcp:22"
+      ]
+    },
+    {
+      "src": [
+        "admin-workstation"
+      ],
+      "dst": [
+        "admin-nas"
+      ],
+      "ip": [
+        "tcp:22",
+        "tcp:3389",
+        "tcp:8096"
+      ]
+    },
+    {
+      "src": [
+        "admin-workstation",
+        "admin-nas"
+      ],
+      "dst": [
+        "pos",
+        "optiplex",
+        "pos-lan",
+        "optiplex-lan"
+      ],
+      "ip": [
+        "tcp:80",
+        "tcp:443"
+      ]
+    },
+    {
+      "src": [
+        "owner-phone"
+      ],
+      "dst": [
+        "pos",
+        "optiplex"
+      ],
+      "ip": [
+        "tcp:80",
+        "tcp:443"
+      ]
+    },
+    {
+      "src": [
+        "owner-phone"
+      ],
+      "dst": [
+        "oci-wings-subnet"
+      ],
+      "ip": [
+        "tcp:8080"
+      ]
+    },
+    {
+      "src": [
+        "admin-workstation",
+        "admin-nas"
+      ],
+      "dst": [
+        "pos",
+        "pos-lan"
+      ],
+      "ip": [
+        "tcp:6443",
+        "tcp:3000",
+        "tcp:5353",
+        "udp:5353"
+      ]
+    },
+    {
+      "src": [
+        "admin-workstation",
+        "admin-nas"
+      ],
+      "dst": [
+        "oci-wings-subnet"
+      ],
+      "ip": [
+        "tcp:22",
+        "tcp:2022",
+        "tcp:8080",
+        "tcp:9100"
+      ]
+    },
+    {
+      "src": [
+        "admin-workstation",
+        "admin-nas"
+      ],
+      "dst": [
+        "thor",
+        "tag:oci-router"
+      ],
+      "ip": [
+        "tcp:8080",
+        "tcp:2022",
+        "tcp:9100"
+      ]
+    },
+    {
+      "src": [
+        "pos",
+        "optiplex"
+      ],
+      "dst": [
+        "oci-wings-subnet",
+        "thor",
+        "tag:oci-router"
+      ],
+      "ip": [
+        "tcp:8080",
+        "tcp:9100"
+      ]
+    },
+    {
+      "src": [
+        "thor",
+        "tag:oci-router"
+      ],
+      "dst": [
+        "pos"
+      ],
+      "ip": [
+        "tcp:8443"
+      ]
+    },
+    {
+      "src": [
+        "autogroup:member"
+      ],
+      "dst": [
+        "pos",
+        "tag:homelab-dns"
+      ],
+      "ip": [
+        "tcp:53",
+        "udp:53"
+      ]
+    },
+    {
+      "src": [
+        "admin-workstation",
+        "admin-nas"
+      ],
+      "dst": [
+        "lab-host"
+      ],
+      "ip": [
+        "tcp:3389"
+      ]
+    }
+  ],
+  "ssh": [],
+  "tests": [
+    {
+      "src": "admin-workstation",
+      "proto": "tcp",
+      "accept": [
+        "pos:22",
+        "optiplex:22",
+        "thor:22",
+        "pos:443",
+        "pos:6443",
+        "pos:3000",
+        "admin-nas:3389",
+        "admin-nas:8096",
+        "wings-04-private:22",
+        "wings-04-private:8080",
+        "wings-04-private:2022",
+        "lab-host:3389"
+      ],
+      "deny": [
+        "pos:2375",
+        "10.10.10.20:22",
+        "wings-04-private:2375",
+        "10.10.10.20:3389"
+      ]
+    },
+    {
+      "src": "admin-nas",
+      "proto": "tcp",
+      "accept": [
+        "thor:22",
+        "wings-04-private:22",
+        "wings-04-private:8080",
+        "pos:443",
+        "lab-host:3389"
+      ],
+      "deny": [
+        "admin-workstation:22",
+        "pos:2375",
+        "10.10.10.20:3389"
+      ]
+    },
+    {
+      "src": "pos",
+      "proto": "tcp",
+      "accept": [
+        "wings-04-private:8080",
+        "wings-04-private:9100",
+        "10.10.50.20:8080"
+      ],
+      "deny": [
+        "wings-04-private:22",
+        "wings-04-private:2022",
+        "10.10.10.20:3389",
+        "admin-workstation:22",
+        "lab-host:3389"
+      ]
+    },
+    {
+      "src": "optiplex",
+      "proto": "tcp",
+      "accept": [
+        "wings-04-private:8080",
+        "wings-04-private:9100"
+      ],
+      "deny": [
+        "wings-04-private:22",
+        "pos:6443",
+        "10.10.10.20:3389",
+        "lab-host:3389"
+      ]
+    },
+    {
+      "src": "thor",
+      "proto": "tcp",
+      "accept": [
+        "pos:8443"
+      ],
+      "deny": [
+        "pos:22",
+        "pos:6443",
+        "optiplex:443",
+        "admin-workstation:22",
+        "10.10.10.20:3389",
+        "pos:443",
+        "pos:80",
+        "optiplex:8443",
+        "pos:32443",
+        "lab-host:3389"
+      ]
+    },
+    {
+      "src": "tag:oci-router",
+      "proto": "tcp",
+      "accept": [
+        "pos:8443"
+      ],
+      "deny": [
+        "pos:22",
+        "optiplex:443",
+        "admin-workstation:22",
+        "10.10.10.20:3389",
+        "pos:443",
+        "pos:80",
+        "optiplex:8443",
+        "pos:32443",
+        "lab-host:3389"
+      ]
+    },
+    {
+      "src": "member-desktop",
+      "proto": "tcp",
+      "deny": [
+        "admin-nas:8096",
+        "pos:22",
+        "pos:443",
+        "thor:22",
+        "wings-04-private:22",
+        "wings-04-private:8080",
+        "10.10.10.20:3389",
+        "admin-workstation:22",
+        "lab-host:3389"
+      ]
+    },
+    {
+      "src": "member-laptop",
+      "proto": "tcp",
+      "deny": [
+        "admin-nas:8096",
+        "pos:22",
+        "pos:443",
+        "thor:22",
+        "wings-04-private:22",
+        "wings-04-private:8080",
+        "10.10.10.20:3389",
+        "lab-host:3389"
+      ]
+    },
+    {
+      "src": "owner-phone",
+      "proto": "tcp",
+      "deny": [
+        "admin-nas:8096",
+        "pos:22",
+        "pos:6443",
+        "pos:3000",
+        "pos:8443",
+        "pos:32443",
+        "optiplex:22",
+        "wings-04-private:22",
+        "wings-04-private:2022",
+        "wings-04-private:9100",
+        "10.10.10.20:3389",
+        "admin-nas:3389",
+        "lab-host:3389"
+      ],
+      "accept": [
+        "pos:80",
+        "pos:443",
+        "optiplex:443",
+        "wings-04-private:8080",
+        "10.10.50.216:8080"
+      ]
+    },
+    {
+      "src": "legacy-router",
+      "proto": "tcp",
+      "deny": [
+        "pos:22",
+        "wings-04-private:22",
+        "10.10.10.20:3389",
+        "lab-host:3389"
+      ]
+    },
+    {
+      "src": "admin-workstation",
+      "proto": "udp",
+      "accept": [
+        "pos:5353"
+      ],
+      "deny": [
+        "admin-nas:8096",
+        "wings-04-private:8080",
+        "10.10.10.20:3389"
+      ]
+    },
+    {
+      "src": "member-desktop",
+      "proto": "udp",
+      "deny": [
+        "pos:5353",
+        "wings-04-private:8080"
+      ]
+    },
+    {
+      "src": "owner-phone",
+      "proto": "tcp",
+      "accept": [
+        "pos:53",
+        "tag:homelab-dns:53"
+      ],
+      "deny": [
+        "pos:22",
+        "tag:homelab-dns:22",
+        "tag:homelab-dns:3000",
+        "lab-host:3389"
+      ]
+    },
+    {
+      "src": "owner-phone",
+      "proto": "udp",
+      "accept": [
+        "pos:53",
+        "tag:homelab-dns:53"
+      ],
+      "deny": [
+        "pos:5353",
+        "tag:homelab-dns:5353",
+        "wings-04-private:8080"
+      ]
+    }
+  ],
+  "tagOwners": {
+    "tag:homelab-dns": [
+      "group:homelab-owner"
+    ],
+    "tag:oci-router": [
+      "group:homelab-owner"
+    ]
+  }
+}

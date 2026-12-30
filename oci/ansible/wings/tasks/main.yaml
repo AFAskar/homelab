@@ -159,6 +159,13 @@
       - wings_public_interface != 'REPLACE_DISCOVERED_INTERFACE'
       - admin_source_cidrs | length > 0
       - router_source_cidrs | length > 0
+      - >-
+        inventory_hostname not in groups.get('subnet_routers', [])
+        or (
+          router_tailnet_admin_sources is defined
+          and router_tailnet_admin_sources | length > 0
+          and router_tailnet_admin_sources | select('search', 'REPLACE_') | list | length == 0
+        )
   when: apply_private_firewall
 - name: Install scoped firewall script
   ansible.builtin.template:

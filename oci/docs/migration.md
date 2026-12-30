@@ -23,7 +23,7 @@ The private Windows image/source bucket is retained recovery storage. Nested KVM
 
 ## 2. Import-only reconciliation
 
-Official `import` blocks map Thor, its boot volume, Jotunheim VCN, both subnets, both route tables, both security lists, IGW, NAT and service gateway. Their real OCIDs are in `imports.tf`. Configurations freeze retained launch/network fields; existing attachments and DHCP remain in place and are referenced. Imported blocks are idempotent when already in state.
+Official `import` blocks map Thor, its boot volume, Jotunheim VCN, both subnets, both route tables, both security lists, IGW, NAT and service gateway. Their OCIDs are parameterized in `imports.tf`: the retained shared-network OCIDs (`retained_network_ocids`) are stored encrypted in `oci/terraform/retained-ocids.tfvars.sops.json` (decrypt to ignored `oci/terraform/retained-ocids.auto.tfvars.json` before running Terraform), while `existing_instance_ocid`, `retained_boot_volume_ocid`, `vcn_ocid`, `wings_subnet_ocid`, and `windows_subnet_ocid` come from your private `terraform.tfvars` (reconciled from live discovery). Configurations freeze retained launch/network fields; existing attachments and DHCP remain in place and are referenced. Imported blocks are idempotent when already in state.
 
 Plan just the retained graph to prepare a review. Exceptional resource targeting is justified for preservation-only review; it is not a full deployment plan. A diagnostic copy with a temporary local backend was used for read-only planning in this task because its required private state bucket did not yet exist; it is never used to deploy or maintain a second environment. Re-run after any configuration/discovery changes.
 
@@ -32,7 +32,7 @@ After approval and state initialization, the simplest state-only path is officia
 ```bash
 terraform -chdir=oci/terraform import oci_core_instance.wings_04 "$EXISTING_INSTANCE_OCID"
 terraform -chdir=oci/terraform import oci_core_boot_volume.wings_04 "$EXISTING_BOOT_OCID"
-# Repeat each exact address/OCID in imports.tf for the retained network graph.
+# Repeat each exact address in imports.tf using the corresponding OCID from terraform.tfvars / retained-ocids.auto.tfvars.json.
 # If real data volumes are discovered, fill retained_data_volumes and import them too.
 terraform -chdir=oci/terraform plan -out=review.tfplan
 terraform -chdir=oci/terraform show -json review.tfplan | python3 oci/scripts/check-plan.py
@@ -44,7 +44,7 @@ Do not apply the entire root just to import: it also contains paid creates. Stop
 
 Before the first bootstrap, copy `oci/ansible/inventory.example.yaml` to ignored `inventory.yaml` if it does not already exist, select the Bitwarden public identity with `select-ssh-agent-key.py`, and review the `thor_bootstrap` inputs. Confirm `tag:oci-router` ownership, merge the required admin/node/callback grants, and verify recovery access before the role changes Thor's tags. Only after review/approval, set `enable_private_ssh_listener: true` for `thor-bootstrap` and run `ansible-playbook bootstrap-router.yaml` from `oci/ansible/`; both the copied and generated examples deliberately leave this flag false.
 
-Configure Thor as router only after guest/data/resource checks. It already runs Tailscale; authenticate only if necessary using a short-lived scoped key provided through an environment lookup and a transient mode-0600 file. The role never logs the key. Advertise `10.10.50.0/24` and `10.10.10.0/24` with SNAT. Validate `ansible/tailscale/policy.hujson`, remove the existing allow-all network rules, and approve those routes in the existing tailnet; advertising alone does not authorize traffic. Review existing route conflicts and ownership first.
+Configure Thor as router only after guest/data/resource checks. It already runs Tailscale; authenticate only if necessary using a short-lived scoped key provided through an environment lookup and a transient mode-0600 file. The role never logs the key. Advertise `10.10.50.0/24` and `10.10.10.0/24` with SNAT. Validate `ansible/tailscale/policy.hujson` (decrypted from `policy.hujson.sops`), remove the existing allow-all network rules, and approve those routes in the existing tailnet; advertising alone does not authorize traffic. Review existing route conflicts and ownership first.
 
 Enable route acceptance on administrators and existing Kubernetes hosts; apply scoped pod SNAT using `homelab-routes.yaml`. Test private SSH to Thor's **10.10.50.10**, including a fresh independent session and sudo, plus node and pod traffic. Only then set Terraform `private_access_verified=true` and Ansible `private_access_verified=true` / `apply_private_firewall=true`. The security-list plan must replace broad SSH sources with the router /32 and retain required ICMP/egress. Keep the existing SSH session open and OCI recovery access ready during transition. Any potentially access-cutting operation needs the user's approval after this concrete plan and verification.
 
@@ -68,6 +68,6 @@ Verify Docker/Wings, UUID mounts and selected game workloads survive a planned r
 
 **Current authorized deletion set: empty.** The only obsolete instance found, Utgard-Loki, and its 50 GB boot volume were already TERMINATED before discovery. They cannot be reclaimed by deleting a live replacement and do not justify deleting any Jotunheim resource.
 
-Protect Thor instance `…cz3y6krpgaq`, its boot `…gkbjdvbpa`, VNIC `…o72dg3nja`, 10.10.50.10 and its public IP; both subnets/security lists/routes; Jotunheim VCN/DHCP; IGW/NAT/service gateway; all current game data; backup/state buckets; and Tailscale router/access dependencies. List Object Storage buckets and their backup/state dependencies again before any future cleanup.
+Protect the retained Thor instance, its boot volume, primary VNIC, 10.10.50.10 and its public IP; both subnets/security lists/routes; Jotunheim VCN/DHCP; IGW/NAT/service gateway; all current game data; backup/state buckets; and Tailscale router/access dependencies. List Object Storage buckets and their backup/state dependencies again before any future cleanup.
 
 If later inventory finds a live deletion candidate: record its exact OCID, owner, attachments, routes, data retention and reverse dependencies; prove replacement SSH/RDP/game/backup access; take any approved backup; prepare a saved destroy plan limited to the named resource. Ask approval for that exact dependency-ordered set. Detach only unused storage/interfaces first, remove unused instances only after data checks, then unused security/routes/subnets/gateways, and VCN last **only if no retained dependency remains**. Current shared network is retained, so those network deletions are forbidden. Remove lifecycle protection only in a separately reviewed change; state removal is not resource deletion and does not end billing.

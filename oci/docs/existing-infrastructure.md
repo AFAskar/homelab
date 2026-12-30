@@ -16,12 +16,12 @@ terraform -chdir=oci/terraform state list
 
 | Setting | Value |
 |---|---|
-| Tenancy | afbinaskar |
-| Tenancy OCID | `ocid1.tenancy.oc1..example` |
+| Tenancy | `<tenancy-name>` |
+| Tenancy OCID | `ocid1.tenancy.oc1..REPLACE_TENANCY_OCID` |
 | Home/subscribed region | me-riyadh-1 |
-| Availability domain | jRPH:ME-RIYADH-1-AD-1 |
-| Compartment | Ymir: `ocid1.compartment.oc1..example` |
-| Object namespace | axh0rk0bydbu |
+| Availability domain | `<AD-PREFIX>:ME-RIYADH-1-AD-1` |
+| Compartment | Ymir: `ocid1.compartment.oc1..REPLACE_COMPARTMENT_OCID` |
+| Object namespace | `<object-storage-namespace>` |
 
 The configured API user belongs to the Default-domain Administrators group;
 the root Tenant Admin Policy grants that group management of tenancy
@@ -57,8 +57,8 @@ Thor is logical wings-04. Preserve its A1 4 OCPU/24 GB allocation, Ubuntu
 `/var/lib/pelican/volumes` on that retained root volume. Do not resize,
 reimage, format or relocate it as part of paid-node provisioning.
 
-- Instance: `ocid1.instance.oc1.me-riyadh-1.example`.
-- Boot volume: `ocid1.bootvolume.oc1.me-riyadh-1.example`.
+- Instance: `ocid1.instance.oc1.me-riyadh-1.REPLACE_INSTANCE_OCID`.
+- Boot volume: `ocid1.bootvolume.oc1.me-riyadh-1.REPLACE_BOOT_VOLUME_OCID`.
 - Private/public/tailnet addresses: 10.10.50.10 / <ephemeral public IP> / 100.89.233.80.
 - Ubuntu account/key: `ubuntu`, Bitwarden-backed SSH identity selected with
   `select-ssh-agent-key.py`. Preserve authorized keys, network configuration
@@ -72,12 +72,14 @@ reimage, format or relocate it as part of paid-node provisioning.
 | Public subnet-Jotunheim | 10.10.50.0/24; Wings/router | Retain/import |
 | Private subnet-Jotunheim | 10.10.10.0/24; Windows | Retain/import |
 | Internet gateway | Public default route | Retain/import |
-| NAT gateway | Private default route; 203.0.113.10 | Retain/import |
+| NAT gateway | Private default route; 203.0.113.10 (placeholder) | Retain/import |
 | Service gateway | Regional Oracle services | Retain/import |
 | Two route tables/security lists | Public/private subnet dependencies | Retain/import |
 
-Exact retained identifiers and official import blocks are in
-`oci/terraform/imports.tf`. Imported preservation freezes deliberately retain
+Parameterized import blocks are in `oci/terraform/imports.tf`; decrypt
+`oci/terraform/retained-ocids.tfvars.sops.json` to ignored
+`oci/terraform/retained-ocids.auto.tfvars.json` before running Terraform.
+Imported preservation freezes deliberately retain
 existing settings; inspect them before expecting ordinary drift correction.
 Security-list SSH sources are scoped to the router private /32. NSGs are
 additive: they cannot revoke a broad security-list allow. Preserve the
