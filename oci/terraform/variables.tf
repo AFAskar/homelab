@@ -9,6 +9,19 @@ variable "compartment_ocid" { type = string }
 variable "vcn_ocid" { type = string }
 variable "wings_subnet_ocid" { type = string }
 variable "windows_subnet_ocid" { type = string }
+variable "retained_network_ocids" {
+  description = "Retained shared-network OCIDs for preservation imports and service-gateway reference."
+  type = object({
+    route_table_0              = string
+    route_table_1              = string
+    security_list_0            = string
+    security_list_1            = string
+    internet_gateway_0         = string
+    nat_gateway_0              = string
+    service_gateway_0          = string
+    service_gateway_service_id = string
+  })
+}
 variable "availability_domain" { type = string }
 variable "enable_paid_wings" {
   description = "Opt in to the two billable E6 Wings instances and their data volumes."

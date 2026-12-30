@@ -6,15 +6,18 @@ Use the same Terraform root, OCI profile/region and private DNS for all operatio
 
 Thor's key is available through Bitwarden; run `python3 oci/scripts/select-ssh-agent-key.py`. Bootstrap with explicit `IdentityAgent` and the selected public key at `ubuntu@100.89.233.80`. The private key stays in Bitwarden. Thor uses both private and tailnet SSH listeners. During a rebuild, use `bootstrap-router.yaml` over the existing tailnet path to restore the private listener before switching administration to 10.10.50.10. Other Linux private IPs and Windows IP come from `terraform output`. Administrators accept the approved OCI routes (`tailscale set --accept-routes=true` on Linux). Only the router runs Tailscale; Wings peers and Windows do not.
 
-The policy source is `ansible/tailscale/policy.hujson`. Maintain the following scoped grants and their embedded acceptance/denial tests:
+The live policy source is stored encrypted in `ansible/tailscale/policy.hujson.sops`
+(with a sanitized template in `ansible/tailscale/policy.hujson.example`). Decrypt it to
+the gitignored `ansible/tailscale/policy.hujson` (`umask 077 && sops -d oci/ansible/tailscale/policy.hujson.sops > oci/ansible/tailscale/policy.hujson`)
+before running Terraform, and re-encrypt after edits. Maintain the following scoped grants and their embedded acceptance/denial tests:
 
 | Source | Destination | Permitted traffic |
 |---|---|---|
-| azoz-laptop + freyr | pos, optiplex, Thor/router | OpenSSH TCP/22 |
-| azoz-laptop | freyr | SSH TCP/22, RDP TCP/3389 and HTTP TCP/8096 |
+| admin-workstation + admin-nas | pos, optiplex, Thor/router | OpenSSH TCP/22 |
+| admin-workstation | admin-nas | SSH TCP/22, RDP TCP/3389 and HTTP TCP/8096 |
 | Both admin clients | pos/optiplex tailnet and known LAN addresses | HTTP/HTTPS TCP/80,443 |
-| Owner iPhone (100.64.0.12) | pos/optiplex tailnet addresses | HTTP/HTTPS TCP/80,443 |
-| Owner iPhone | Wings subnet | HTTPS Wings browser console and API endpoints TCP/8080 |
+| Owner phone | pos/optiplex tailnet addresses | HTTP/HTTPS TCP/80,443 |
+| Owner phone | Wings subnet | HTTPS Wings browser console and API endpoints TCP/8080 |
 | Both admin clients | pos tailnet/known LAN address | Kubernetes API 6443, AdGuard UI 3000, DNS TCP/UDP 5353 |
 | Both admin clients | 10.10.50.0/24 Wings subnet | SSH 22, Wings API 8080, SFTP 2022, metrics 9100 |
 | Both admin clients | wings-02 private IP | TCP/3389 to the nested guest only |
@@ -22,7 +25,7 @@ The policy source is `ansible/tailscale/policy.hujson`. Maintain the following s
 | Thor/router tag | pos tailnet address | TCP/8443, authenticated Panel daemon API only |
 | Other tailnet devices | Infrastructure | No grant; default denied |
 
-`azoz-laptop` (100.64.0.10) and `freyr` (100.64.0.11) are the trusted admin clients. The verified tailnet owner account can assign `tag:oci-router`, but owning a device does not automatically grant it network administration access. The owner's iPhone can reach homelab web services and the Wings HTTPS listener on TCP/8080, including browser-console and API paths such as `/api/system`. Tailscale filters addresses and ports, not HTTP paths; Wings authentication still governs those API requests. The phone's SSH, SFTP, metrics, Kubernetes API, AdGuard UI, RDP and the dedicated callback listener remain denied. Other members' devices and the old home-router device have no application or administration grant. Tailnet members retain TCP/UDP 53 to pos for the existing `home.internal` split-DNS resolver; pos redirects that traffic to AdGuard on 5353. This DNS-only exception does not grant server administration. Align the router's `router_tailnet_admin_sources` with these two admin IPs. Review this trust choice before applying.
+`admin-workstation` and `admin-nas` (mapped in the encrypted policy) are the trusted admin clients. The verified tailnet owner account can assign `tag:oci-router`, but owning a device does not automatically grant it network administration access. The owner's phone can reach homelab web services and the Wings HTTPS listener on TCP/8080, including browser-console and API paths such as `/api/system`. Tailscale filters addresses and ports, not HTTP paths; Wings authentication still governs those API requests. The phone's SSH, SFTP, metrics, Kubernetes API, AdGuard UI, RDP and the dedicated callback listener remain denied. Other members' devices and the legacy home-router device have no application or administration grant. Tailnet members retain TCP/UDP 53 to pos for the existing `home.internal` split-DNS resolver; pos redirects that traffic to AdGuard on 5353. This DNS-only exception does not grant server administration. Align the router's `router_tailnet_admin_sources` with these two admin IPs. Review this trust choice before applying.
 
 On the iPhone, connect Tailscale and enable its DNS settings before opening `https://pelican.home.internal`. Install the public `pki/homelab-root-ca.crt` certificate as an iOS configuration profile and enable it under Settings → General → About → Certificate Trust Settings. Transfer only this public certificate; never a CA private key. A certificate warning after connectivity works requires checking this trust setting and the hostname, rather than bypassing TLS.
 
@@ -34,7 +37,7 @@ Before saving, back up the current policy, preserve any unrelated DNS/nodeAttrs/
 
 The [pinned provider's Update implementation](https://github.com/tailscale/terraform-provider-tailscale/blob/v0.29.3/tailscale/resource_acl.go#L122) replaces the whole policy without an ETag. `overwrite_existing_content=false` only guards creation; Terraform state locking cannot serialize console edits. Enforce a single operator/writer: no concurrent console, CLI, CI or second-root policy writes, and no unattended apply. Keep the authenticated admin-console recovery path available while testing.
 
-Before any emergency console recovery edit, stop/cancel pending policy applies and suspend further Terraform writes. Invalidate **all** saved plans containing the tailnet policy, including full infrastructure plans, and mark the incident time. Preserve a private copy of the live policy for recovery; restore only the access required. Never resume a pre-incident plan. Reconcile the recovered live policy into `policy.hujson`, retain and rerun its access tests, and obtain a fresh Terraform plan with refresh enabled. Review its complete policy diff and approval again, then apply promptly with exclusive writer ownership. If another edit occurs during review or apply, stop and regenerate; do not overwrite the newer recovery policy. This procedure is the concurrency protection for this provider version, not an automatic ETag guarantee.
+Before any emergency console recovery edit, stop/cancel pending policy applies and suspend further Terraform writes. Invalidate **all** saved plans containing the tailnet policy, including full infrastructure plans, and mark the incident time. Preserve a private copy of the live policy for recovery; restore only the access required. Never resume a pre-incident plan. Reconcile the recovered live policy into `policy.hujson`, re-encrypt it into `policy.hujson.sops`, retain and rerun its access tests, and obtain a fresh Terraform plan with refresh enabled. Review its complete policy diff and approval again, then apply promptly with exclusive writer ownership. If another edit occurs during review or apply, stop and regenerate; do not overwrite the newer recovery policy. This procedure is the concurrency protection for this provider version, not an automatic ETag guarantee.
 
 No autoApprovers are included. After the reviewed router bootstrap advertises them, approve **only** `10.10.50.0/24` and `10.10.10.0/24` on Thor in Machines → Subnets → Edit. Route approval and access grants are separate. Manage device expiry and persist tailscaled. Use a tagged scoped one-use authentication key only if enrollment is necessary; the existing authenticated Thor should not need one. Standard subnet-router SNAT means OCI targets see router source 10.10.50.10/32; no return route to the tailnet is required. No default/exit-node route is granted. The reviewed policy is applied live; Thor advertises both approved routes.
 

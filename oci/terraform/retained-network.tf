@@ -1,7 +1,7 @@
 # Exact discovered dependency graph. Import preservation phase; no live mutation.
 # Existing settings are frozen until the access migration is reviewed.
 resource "oci_core_vcn" "retained_vcn_0" {
-  compartment_id = "ocid1.compartment.oc1..example"
+  compartment_id = var.compartment_ocid
   display_name   = "Jotunheim"
   cidr_block     = "10.10.0.0/16"
   lifecycle {
@@ -10,47 +10,47 @@ resource "oci_core_vcn" "retained_vcn_0" {
   }
 }
 resource "oci_core_subnet" "retained_subnet_0" {
-  compartment_id = "ocid1.compartment.oc1..example"
+  compartment_id = var.compartment_ocid
   display_name   = "private subnet-Jotunheim"
   cidr_block     = "10.10.10.0/24"
-  vcn_id         = "ocid1.vcn.oc1.me-riyadh-1.example"
+  vcn_id         = var.vcn_ocid
   lifecycle {
     prevent_destroy = true
     ignore_changes  = all
   }
 }
 resource "oci_core_subnet" "retained_subnet_1" {
-  compartment_id = "ocid1.compartment.oc1..example"
+  compartment_id = var.compartment_ocid
   display_name   = "public subnet-Jotunheim"
   cidr_block     = "10.10.50.0/24"
-  vcn_id         = "ocid1.vcn.oc1.me-riyadh-1.example"
+  vcn_id         = var.vcn_ocid
   lifecycle {
     prevent_destroy = true
     ignore_changes  = all
   }
 }
 resource "oci_core_route_table" "retained_route_table_0" {
-  compartment_id = "ocid1.compartment.oc1..example"
+  compartment_id = var.compartment_ocid
   display_name   = "route table for private private subnet-Jotunheim"
-  vcn_id         = "ocid1.vcn.oc1.me-riyadh-1.example"
+  vcn_id         = var.vcn_ocid
   lifecycle {
     prevent_destroy = true
     ignore_changes  = all
   }
 }
 resource "oci_core_route_table" "retained_route_table_1" {
-  compartment_id = "ocid1.compartment.oc1..example"
+  compartment_id = var.compartment_ocid
   display_name   = "default route table for Jotunheim"
-  vcn_id         = "ocid1.vcn.oc1.me-riyadh-1.example"
+  vcn_id         = var.vcn_ocid
   lifecycle {
     prevent_destroy = true
     ignore_changes  = all
   }
 }
 resource "oci_core_security_list" "retained_security_list_0" {
-  compartment_id = "ocid1.compartment.oc1..example"
+  compartment_id = var.compartment_ocid
   display_name   = "security list for private subnet-Jotunheim"
-  vcn_id         = "ocid1.vcn.oc1.me-riyadh-1.example"
+  vcn_id         = var.vcn_ocid
   ingress_security_rules {
     protocol    = "6"
     source      = var.private_access_verified ? "${var.router_private_ip}/32" : "10.10.0.0/16"
@@ -93,9 +93,9 @@ resource "oci_core_security_list" "retained_security_list_0" {
 }
 
 resource "oci_core_security_list" "retained_security_list_1" {
-  compartment_id = "ocid1.compartment.oc1..example"
+  compartment_id = var.compartment_ocid
   display_name   = "Default Security List for Jotunheim"
-  vcn_id         = "ocid1.vcn.oc1.me-riyadh-1.example"
+  vcn_id         = var.vcn_ocid
   ingress_security_rules {
     protocol    = "6"
     source      = var.private_access_verified ? "${var.router_private_ip}/32" : "0.0.0.0/0"
@@ -138,9 +138,9 @@ resource "oci_core_security_list" "retained_security_list_1" {
 }
 
 resource "oci_core_internet_gateway" "retained_internet_gateway_0" {
-  compartment_id = "ocid1.compartment.oc1..example"
+  compartment_id = var.compartment_ocid
   display_name   = "Internet gateway-Jotunheim"
-  vcn_id         = "ocid1.vcn.oc1.me-riyadh-1.example"
+  vcn_id         = var.vcn_ocid
   enabled        = true
   lifecycle {
     prevent_destroy = true
@@ -148,20 +148,20 @@ resource "oci_core_internet_gateway" "retained_internet_gateway_0" {
   }
 }
 resource "oci_core_nat_gateway" "retained_nat_gateway_0" {
-  compartment_id = "ocid1.compartment.oc1..example"
+  compartment_id = var.compartment_ocid
   display_name   = "NAT gateway-Jotunheim"
-  vcn_id         = "ocid1.vcn.oc1.me-riyadh-1.example"
+  vcn_id         = var.vcn_ocid
   lifecycle {
     prevent_destroy = true
     ignore_changes  = all
   }
 }
 resource "oci_core_service_gateway" "retained_service_gateway_0" {
-  compartment_id = "ocid1.compartment.oc1..example"
+  compartment_id = var.compartment_ocid
   display_name   = "Service gateway-Jotunheim"
-  vcn_id         = "ocid1.vcn.oc1.me-riyadh-1.example"
+  vcn_id         = var.vcn_ocid
   services {
-    service_id = "ocid1.service.oc1.me-riyadh-1.example"
+    service_id = var.retained_network_ocids.service_gateway_service_id
   }
   lifecycle {
     prevent_destroy = true

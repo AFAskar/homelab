@@ -7,8 +7,11 @@ change-specific results and limitations in the PR, not in this runbook.
 ## Source and Terraform
 
 Load the OCI profile, backend configuration and scoped Tailscale OAuth file
-references described in the README. Load the existing SOPS age identity for
-Kubernetes builds and DNS deployment.
+references described in the [README](../README.md#terraform-and-preservation).
+Load the existing SOPS age identity for Kubernetes builds, DNS deployment, and
+decrypting the SOPS-managed OCI Terraform/Tailscale inputs
+(`oci/terraform/retained-ocids.tfvars.sops.json` and
+`oci/ansible/tailscale/policy.hujson.sops`) before running Terraform.
 
 ```bash
 terraform -chdir=oci/terraform fmt -check

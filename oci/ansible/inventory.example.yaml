@@ -34,7 +34,7 @@ all:
           wings_public_interface: enp0s6
           ansible_ssh_private_key_file: "{{ inventory_dir }}/../inventory/thor-agent.pub"
           ansible_ssh_common_args: >-
-            -o IdentityAgent=/home/azoz-laptop/.var/app/com.bitwarden.desktop/data/.bitwarden-ssh-agent.sock
+            -o IdentityAgent=~/.var/app/com.bitwarden.desktop/data/.bitwarden-ssh-agent.sock
             -o IdentitiesOnly=yes
     lab:
       hosts:
@@ -46,7 +46,7 @@ all:
           tailscale_routes: [REPLACE_ACTUAL_OCI_SUBNET_CIDR]
           tailscale_tag: tag:oci-router
           tailscale_auth_key: "{{ lookup('env', 'TAILSCALE_AUTH_KEY') }}"
-          router_tailnet_admin_sources: ["100.64.0.10/32", "100.64.0.11/32"]
+          router_tailnet_admin_sources: ["REPLACE_ADMIN_TAILNET_CIDR"]
     homelab:
       hosts:
         pos:
@@ -69,7 +69,7 @@ all:
           ansible_user: ubuntu
           ansible_ssh_private_key_file: "{{ inventory_dir }}/../inventory/thor-agent.pub"
           ansible_ssh_common_args: >-
-            -o IdentityAgent=/home/azoz-laptop/.var/app/com.bitwarden.desktop/data/.bitwarden-ssh-agent.sock
+            -o IdentityAgent=~/.var/app/com.bitwarden.desktop/data/.bitwarden-ssh-agent.sock
             -o IdentitiesOnly=yes
           tailscale_version: 1.104.4
           tailscale_routes: [10.10.50.0/24, 10.10.10.0/24]

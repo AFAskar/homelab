@@ -17,6 +17,7 @@ oci/inventory/
 oci/ansible/inventory.yaml
 oci/ansible/.inventory.yaml.*.tmp
 oci/ansible/secrets/
+oci/ansible/tailscale/policy.hujson
 oci/ansible/collections/
 oci/windows/work/
 oci/**/*.qcow2
