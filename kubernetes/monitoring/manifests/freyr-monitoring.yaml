@@ -1,0 +1,123 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: freyr-node-exporter
+  labels:
+    app: freyr-node-exporter
+spec:
+  ports:
+  - name: metrics
+    port: 9100
+    targetPort: 9100
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: freyr-node-exporter
+  labels:
+    kubernetes.io/service-name: freyr-node-exporter
+    endpointslice.kubernetes.io/managed-by: homelab-repository
+addressType: IPv4
+ports:
+- name: metrics
+  protocol: TCP
+  port: 9100
+endpoints:
+- addresses:
+  - 192.168.1.5
+  hostname: freyr
+  conditions:
+    ready: true
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: freyr-node-exporter
+  labels:
+    release: monitoring
+spec:
+  serviceDiscoveryRole: EndpointSlice
+  jobLabel: app
+  selector:
+    matchLabels:
+      app: freyr-node-exporter
+  endpoints:
+  - port: metrics
+    interval: 30s
+    scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: freyr-monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+  - name: freyr
+    rules:
+    - alert: FreyrExporterDown
+      expr: up{job="freyr-node-exporter"} == 0
+      for: 2m
+      labels:
+        severity: critical
+      annotations:
+        summary: "freyr node-exporter is unreachable"
+        description: "Prometheus cannot scrape freyr:9100 for more than 2 minutes."
+    - alert: FreyrDockerContainerUnhealthy
+      expr: docker_container_healthy{job="freyr-node-exporter"} == 0
+      for: 3m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Container {{ $labels.name }} on freyr is unhealthy"
+        description: "Docker healthcheck for {{ $labels.name }} on freyr has been unhealthy for more than 3 minutes."
+    - alert: FreyrDockerContainerNotRunning
+      expr: docker_container_running{job="freyr-node-exporter"} == 0
+      for: 3m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Container {{ $labels.name }} on freyr is not running"
+        description: "Docker container {{ $labels.name }} on freyr has not been running for more than 3 minutes."
+    - alert: FreyrDockerCollectorStale
+      expr: time() - docker_health_collector_last_success_timestamp_seconds{job="freyr-node-exporter"} > 180
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Docker health collector on freyr is stale"
+        description: "docker_health_collector on freyr has not updated metrics in over 3 minutes."
+    - alert: FreyrDiskAlmostFull
+      expr: |
+        node_filesystem_avail_bytes{job="freyr-node-exporter",fstype!~"tmpfs|overlay|squashfs|nsfs"}
+        / node_filesystem_size_bytes{job="freyr-node-exporter",fstype!~"tmpfs|overlay|squashfs|nsfs"}
+        < 0.15
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Filesystem {{ $labels.mountpoint }} on freyr has <15% free space"
+        description: "Available space on {{ $labels.mountpoint }} (freyr) is below 15%."
+    - alert: FreyrDiskCriticallyFull
+      expr: |
+        node_filesystem_avail_bytes{job="freyr-node-exporter",fstype!~"tmpfs|overlay|squashfs|nsfs"}
+        / node_filesystem_size_bytes{job="freyr-node-exporter",fstype!~"tmpfs|overlay|squashfs|nsfs"}
+        < 0.08
+      for: 5m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Filesystem {{ $labels.mountpoint }} on freyr has <8% free space"
+        description: "Available space on {{ $labels.mountpoint }} (freyr) is below 8%."
+    - alert: FreyrMemoryPressure
+      expr: |
+        node_memory_MemAvailable_bytes{job="freyr-node-exporter"}
+        / node_memory_MemTotal_bytes{job="freyr-node-exporter"}
+        < 0.10
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "freyr available memory is below 10%"
+        description: "Memory pressure detected on freyr for more than 5 minutes."

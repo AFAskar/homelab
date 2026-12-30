@@ -1,0 +1,8 @@
+apiVersion: viaduct.ai/v1
+kind: ksops
+metadata:
+  name: monitoring-secrets
+  annotations:
+    config.kubernetes.io/function: "exec:\n  path: ksops\n"
+files:
+- alertmanager-discord.secret.sops.yaml
