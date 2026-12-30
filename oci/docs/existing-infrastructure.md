@@ -59,7 +59,7 @@ reimage, format or relocate it as part of paid-node provisioning.
 
 - Instance: `ocid1.instance.oc1.me-riyadh-1.example`.
 - Boot volume: `ocid1.bootvolume.oc1.me-riyadh-1.example`.
-- Private/public/tailnet addresses: 10.10.50.10 / 203.0.113.11 / 100.89.233.80.
+- Private/public/tailnet addresses: 10.10.50.10 / <ephemeral public IP> / 100.89.233.80.
 - Ubuntu account/key: `ubuntu`, Bitwarden-backed SSH identity selected with
   `select-ssh-agent-key.py`. Preserve authorized keys, network configuration
   and `/var/lib/tailscale` when recovering the guest.
