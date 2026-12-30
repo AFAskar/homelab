@@ -33,8 +33,8 @@ spec:
               type: RuntimeDefault
           containers:
             - name: optimizer
-              image: ghcr.io/afaskar/cyberpunk-tcg-lab:sha-44cff33@sha256:fee8f60d004c063f23a82bcc3424975e968c716573153fc397c07a87bee97ff8
-              imagePullPolicy: IfNotPresent
+              image: ghcr.io/afaskar/cyberpunk-tcg-lab:latest
+              imagePullPolicy: Always
               command: ["node", "sim/auto-optimize.mjs"]
               securityContext:
                 runAsNonRoot: true
