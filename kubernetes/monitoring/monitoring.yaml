@@ -29,6 +29,11 @@ spec:
         kubeScheduler:
           enabled: false
 
+        alertmanager:
+          alertmanagerSpec:
+            alertmanagerConfigMatcherStrategy:
+              type: None
+
         grafana:
           ingress:
             enabled: true
