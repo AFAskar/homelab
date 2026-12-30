@@ -7,4 +7,3 @@ metadata:
 files:
 - alertmanager-discord.secret.sops.yaml
 - alertmanager-discord.route.sops.yaml
-- freyr-endpoints.route.sops.yaml
