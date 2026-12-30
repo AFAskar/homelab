@@ -69,21 +69,3 @@ spec:
   - name: http
     port: 9115
     targetPort: http
----
-apiVersion: monitoring.coreos.com/v1
-kind: Probe
-metadata:
-  name: oci-public-games
-  labels:
-    release: monitoring
-spec:
-  jobName: oci-public-games
-  interval: 30s
-  scrapeTimeout: 10s
-  module: tcp_connect
-  prober:
-    url: oci-game-probes.pelican.svc.cluster.local:9115
-  targets:
-    staticConfig:
-      static:
-      - 203.0.113.11:25565

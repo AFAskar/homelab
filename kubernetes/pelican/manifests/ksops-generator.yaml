@@ -6,3 +6,4 @@ metadata:
     config.kubernetes.io/function: "exec:\n  path: ksops\n"
 files:
 - panel.secret.sops.yaml
+- game-probes.route.sops.yaml
