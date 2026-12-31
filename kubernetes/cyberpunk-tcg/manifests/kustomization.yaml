@@ -13,4 +13,4 @@ generators:
   - ksops-generator.yaml
 images:
   - name: ghcr.io/afaskar/cyberpunk-tcg-lab
-    newTag: sha-2ed2da4
+    newTag: sha-3716276
