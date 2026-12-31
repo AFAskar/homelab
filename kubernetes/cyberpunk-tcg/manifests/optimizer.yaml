@@ -1,0 +1,85 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: optimizer
+spec:
+  secretName: optimizer-tls
+  issuerRef:
+    name: homelab-ca
+    kind: ClusterIssuer
+  dnsNames:
+    - optimizer.cyberpunk-tcg.svc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: optimizer
+spec:
+  selector:
+    optimizer-role: coordinator
+  ports:
+    - name: https
+      port: 443
+      targetPort: 3443
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: optimizer-worker
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: optimizer-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: optimizer-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/afaskar/cyberpunk-tcg-lab:latest
+          command: ["node", "sim/worker-agent.mjs"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: COORDINATOR_URL
+              value: https://optimizer.cyberpunk-tcg.svc
+            - name: NODE_EXTRA_CA_CERTS
+              value: /trust/ca.crt
+            - name: DISTRIBUTED_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: optimizer-auth
+                  key: token
+            - name: WORKER_THREADS
+              value: "2"
+            - name: WORKER_POLL_MS
+              value: "250"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+          volumeMounts:
+            - name: trust
+              mountPath: /trust
+              readOnly: true
+      volumes:
+        - name: trust
+          secret:
+            secretName: optimizer-tls
+            items:
+              - key: ca.crt
+                path: ca.crt

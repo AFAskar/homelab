@@ -16,6 +16,7 @@ spec:
       template:
         metadata:
           labels:
+            optimizer-role: coordinator
             app.kubernetes.io/name: cyberpunk-tcg-optimizer
         spec:
           restartPolicy: Never
@@ -31,6 +32,48 @@ spec:
             fsGroup: 1000
             seccompProfile:
               type: RuntimeDefault
+          initContainers:
+            - name: tls
+              image: caddy:2-alpine
+              restartPolicy: Always
+              command: ["sh", "-ec"]
+              args:
+                - |
+                  exec caddy run --adapter caddyfile --config - <<'EOF'
+                  {
+                    admin off
+                    auto_https off
+                  }
+                  https://:3443 {
+                    tls /tls/tls.crt /tls/tls.key
+                    reverse_proxy 127.0.0.1:3100
+                  }
+                  EOF
+              env:
+                - name: XDG_CONFIG_HOME
+                  value: /tmp/config
+                - name: XDG_DATA_HOME
+                  value: /tmp/data
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: tls
+                  mountPath: /tls
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
           containers:
             - name: optimizer
               image: ghcr.io/afaskar/cyberpunk-tcg-lab:latest
@@ -46,6 +89,17 @@ spec:
                   drop:
                     - ALL
               env:
+                - name: DISTRIBUTED_TARGET_GAMES
+                  value: "16"
+                - name: DISTRIBUTED_POLL_MS
+                  value: "250"
+                - name: OPTIMIZER_MODE
+                  value: distributed
+                - name: DISTRIBUTED_AUTH_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: optimizer-auth
+                      key: token
                 - name: TRACKER_URL
                   value: "http://cyberpunk-tcg.cyberpunk-tcg.svc.cluster.local"
                 - name: DATA_DIR
@@ -65,6 +119,9 @@ spec:
                   cpu: "2"
                   memory: 1536Mi
           volumes:
+            - name: tls
+              secret:
+                secretName: optimizer-tls
             - name: data
               persistentVolumeClaim:
                 claimName: cyberpunk-tcg-data
