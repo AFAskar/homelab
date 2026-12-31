@@ -23,6 +23,7 @@ before running Terraform, and re-encrypt after edits. Maintain the following sco
 | Both admin clients | wings-02 private IP | TCP/3389 to the nested guest only |
 | pos + optiplex | Wings subnet and router tailnet address/tag | TCP/8080,9100 only |
 | Thor/router tag | pos tailnet address | TCP/8443, authenticated Panel daemon API only |
+| Thor only | pos tailnet TCP/9444 | TLS passthrough to the optimizer Service |
 | Other tailnet devices | Infrastructure | No grant; default denied |
 
 `admin-workstation` and `admin-nas` (mapped in the encrypted policy) are the trusted admin clients. The verified tailnet owner account can assign `tag:oci-router`, but owning a device does not automatically grant it network administration access. The owner's phone can reach homelab web services and the Wings HTTPS listener on TCP/8080, including browser-console and API paths such as `/api/system`. Tailscale filters addresses and ports, not HTTP paths; Wings authentication still governs those API requests. The phone's SSH, SFTP, metrics, Kubernetes API, AdGuard UI, RDP and the dedicated callback listener remain denied. Other members' devices and the legacy home-router device have no application or administration grant. Tailnet members retain TCP/UDP 53 to pos for the existing `home.internal` split-DNS resolver; pos redirects that traffic to AdGuard on 5353. This DNS-only exception does not grant server administration. Align the router's `router_tailnet_admin_sources` with these two admin IPs. Review this trust choice before applying.
